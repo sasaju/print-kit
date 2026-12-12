@@ -1,8 +1,8 @@
+#include <et/etapi.h>
 #include "wpshelper.h"
 #include <QFileInfo>
 #include <QDebug>
 #include <signal.h>
-#include <et/etapi.h>
 
 using namespace etapi;
 

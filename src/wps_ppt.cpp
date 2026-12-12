@@ -1,8 +1,8 @@
+#include <wpp/wppapi.h>
 #include "wpshelper.h"
 #include <QFileInfo>
 #include <QDebug>
 #include <signal.h>
-#include <wpp/wppapi.h>
 
 using namespace wppapi;
 
