@@ -8,10 +8,15 @@
 struct Failure : std::runtime_error {
     explicit Failure(const QString &message) : std::runtime_error(message.toUtf8().constData()) {}
 };
-struct Entry { QString path, range; };
+struct Entry {
+    QString path;
+    QString range;
+    QString printer;
+    QMap<QString, QString> options;
+};
 struct Option {
-    QString key, label, selected;
-    QVector<QPair<QString,QString>> choices; // driver value and display label
+    QString key, label, selected, role; // role: "sides", "color", "media", "source", or ""
+    QVector<QPair<QString, QString>> choices; // driver value and display label
     bool advanced = false;
 };
 struct Capabilities {
@@ -23,7 +28,7 @@ struct Capabilities {
 struct Printer { QString name; bool isDefault; };
 struct Ticket {
     QString printer;
-    QMap<QString,QString> options;
+    QMap<QString, QString> options;
     int copies = 1;
     bool bySet = true;
 };
@@ -34,4 +39,4 @@ Capabilities capabilities(const QString &printer);
 void submitBatch(const QStringList &paths, const Batch &batch, const Status &status);
 void runBatch(const Batch &batch, const Status &status);
 QByteArray runTool(const QString &program, const QStringList &args, int timeout = 180000,
-                   const QMap<QString,QString> &extraEnv = {});
+                   const QMap<QString, QString> &extraEnv = {});

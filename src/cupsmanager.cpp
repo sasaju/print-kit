@@ -39,18 +39,24 @@ bool supportsSets(cups_dest_t *dest) {
         ippContainsString(handling,"separate-documents-collated-copies");
 }
 QString display(const QString &v) {
-    static const QMap<QString,QString> names = {{"one-sided","单面"},{"two-sided-long-edge","双面 · 长边"},
-        {"two-sided-short-edge","双面 · 短边"},{"monochrome","黑白"},{"color","彩色"},
+    static const QMap<QString,QString> names = {
+        {"one-sided","单面"},{"two-sided-long-edge","双面 · 长边"},{"two-sided-short-edge","双面 · 短边"},
+        {"monochrome","黑白"},{"process-monochrome","黑白"},{"auto-monochrome","自动黑白"},
+        {"color","彩色"},{"Color","彩色"},{"RGB","彩色"},{"CMYK","彩色"},
         {"auto","自动"},{"DuplexNoTumble","双面 · 长边"},{"DuplexTumble","双面 · 短边"},
-        {"Gray","黑白"},{"Grayscale","黑白"},{"None","无"},{"iso_a4_210x297mm","A4"}};
+        {"Gray","黑白"},{"Grayscale","黑白"},{"KGray","黑白"},{"Black","黑白"},{"None","单面"},
+        {"iso_a3_297x420mm","A3"},{"iso_a4_210x297mm","A4"},{"iso_a5_148x210mm","A5"},
+        {"iso_b4_250x353mm","B4"},{"iso_b5_176x250mm","B5"},{"jis_b4_257x364mm","B4 (JIS)"},
+        {"jis_b5_182x257mm","B5 (JIS)"},{"na_letter_8.5x11in","Letter"},{"na_legal_8.5x14in","Legal"}
+    };
     return names.value(v,v);
 }
-struct Standard { const char *ipp, *ppd, *label; QStringList preferred; };
+struct Standard { const char *role, *ipp, *ppd, *label; QStringList preferred; };
 const QVector<Standard> standard = {
-    {"sides","Duplex","单双面",{"two-sided-long-edge","DuplexNoTumble"}},
-    {"print-color-mode","ColorModel","色彩",{"monochrome","Gray","Grayscale","Black"}},
-    {"media","PageSize","纸张",{"iso_a4_210x297mm","A4"}},
-    {"media-source","InputSlot","纸盒",{}}
+    {"sides","sides","Duplex","单双面",{"two-sided-long-edge","DuplexNoTumble"}},
+    {"color","print-color-mode","ColorModel","色彩",{"monochrome","Gray","Grayscale","KGray","Black"}},
+    {"media","media","PageSize","纸张",{"iso_a4_210x297mm","A4"}},
+    {"source","media-source","InputSlot","纸盒",{}}
 };
 void choose(Option &o, const QStringList &preferred, QStringList &missing) {
     for (const auto &p : preferred)
@@ -87,7 +93,7 @@ Capabilities capabilities(const QString &name) {
             auto a = attr(s.ipp);
             if (!a) continue;
             Option o;
-            o.key=s.ipp; o.label=s.label;
+            o.key=s.ipp; o.label=s.label; o.role=s.role;
             for (int i=0;i<ippGetCount(a);++i) {
                 const auto raw=ippGetString(a,i,nullptr);
                 if (!raw) continue;
@@ -122,11 +128,17 @@ Capabilities capabilities(const QString &name) {
                 for (int i=0;i<p->num_choices;++i) {
                     auto &c=p->choices[i];
                     if (QByteArray(c.choice)=="Custom") continue;
-                    o.choices.append({QString::fromLatin1(c.choice),QString::fromUtf8(c.text)});
+                    const QString choiceVal=QString::fromLatin1(c.choice);
+                    const QString text=QString::fromUtf8(c.text);
+                    o.choices.append({choiceVal,text.isEmpty() ? display(choiceVal) : text});
                 }
                 if (o.choices.isEmpty()) continue;
                 for (const auto &s : standard) if (key==s.ppd) {
-                    o.label=s.label; o.advanced=false;
+                    o.label=s.label; o.role=s.role; o.advanced=false;
+                    for (auto &ch : o.choices) {
+                        const QString mappedLabel=display(ch.first);
+                        if (mappedLabel!=ch.first) ch.second=mappedLabel;
+                    }
                     choose(o,s.preferred,missing); mapped.insert(key); break;
                 }
                 caps.options << o;
@@ -139,14 +151,14 @@ Capabilities capabilities(const QString &name) {
     return caps;
 }
 
-static int sendJob(const QStringList &paths, const QStringList &titles,
-                   const Ticket &ticket, int copies, bool multi) {
+static int sendJob(const QString &printer, const QStringList &paths, const QStringList &titles,
+                   const QMap<QString,QString> &jobOptions, int copies, bool multi) {
     Options opts;
-    for (auto it=ticket.options.cbegin(); it!=ticket.options.cend();++it) opts.add(it.key(),it.value());
+    for (auto it=jobOptions.cbegin(); it!=jobOptions.cend();++it) opts.add(it.key(),it.value());
     opts.add("copies",QString::number(copies));
     if (copies>1) opts.add("Collate","True");
     if (multi) opts.add("multiple-document-handling","separate-documents-collated-copies");
-    const QByteArray dest=ticket.printer.toUtf8();
+    const QByteArray dest=printer.toUtf8();
     const QByteArray title=titles.join(" + ").left(120).toUtf8();
     const int id=cupsCreateJob(CUPS_HTTP_DEFAULT,dest.constData(),title.constData(),opts.count,opts.data);
     if (id<=0) throw Failure("创建作业失败：" + cupsError());
@@ -174,41 +186,87 @@ static int sendJob(const QStringList &paths, const QStringList &titles,
     return id;
 }
 
-void submitBatch(const QStringList &paths,const Batch &batch,const Status &status) {
-    const auto &t=batch.ticket;
-    const Capabilities caps=capabilities(t.printer);
-    for (auto it=t.options.cbegin(); it!=t.options.cend(); ++it) {
+static void validateOptions(const QString &printer, const QMap<QString,QString> &opts, const Capabilities &caps) {
+    for (auto it=opts.cbegin(); it!=opts.cend(); ++it) {
         bool found=false;
         for (const auto &o:caps.options) if (o.key==it.key())
             for (const auto &choice:o.choices) if (choice.first==it.value()) found=true;
-        if (!found) throw Failure("驱动设置已变化，请刷新打印机：" + it.key());
+        if (!found) throw Failure(QString("打印机 %1 驱动设置已变化或不支持 %2，请刷新打印机").arg(printer, it.key()));
     }
-    const bool multi=t.bySet && paths.size()>1 && caps.multiCollated;
+}
+
+void submitBatch(const QStringList &paths,const Batch &batch,const Status &status) {
+    const auto &t=batch.ticket;
     QStringList titles;
     for (auto &e:batch.files) titles << QFileInfo(e.path).fileName();
+
+    // Group file indices by target printer while preserving queue order.
+    QStringList printerOrder;
+    QMap<QString, QVector<int>> groups;
+    for (int i=0;i<batch.files.size();++i) {
+        const QString target = batch.files[i].printer.isEmpty() ? t.printer : batch.files[i].printer;
+        if (target.isEmpty()) throw Failure("未指定目标打印机");
+        if (!groups.contains(target)) printerOrder << target;
+        groups[target].append(i);
+    }
+
+    // Validate all target printers and their resolved options up front before submitting any job.
+    QMap<QString, Capabilities> capsMap;
+    QVector<QMap<QString,QString>> effectiveOpts(batch.files.size());
+    for (const QString &printerName : printerOrder) {
+        const Capabilities caps = capabilities(printerName);
+        capsMap.insert(printerName, caps);
+        for (int idx : groups.value(printerName)) {
+            const auto &opts = batch.files[idx].options.isEmpty() ? t.options : batch.files[idx].options;
+            validateOptions(printerName, opts, caps);
+            effectiveOpts[idx] = opts;
+        }
+    }
+
     QVector<QStringList> ids(paths.size());
     auto record=[&](int i,int id) {
         ids[i] << QString::number(id);
         status(i,"已提交 #" + ids[i].join(", "));
     };
-    if (multi) {
-        int remaining=t.copies;
-        while (remaining>0) {
-            const int n=qMin(remaining,qMax(1,caps.maxCopies));
-            const int id=sendJob(paths,titles,t,n,true);
-            for (int i=0;i<paths.size();++i) record(i,id);
-            remaining-=n;
+
+    for (const QString &printerName : printerOrder) {
+        const auto &indices = groups.value(printerName);
+        const Capabilities &caps = capsMap.value(printerName);
+        bool uniformOpts = true;
+        for (int k = 1; k < indices.size(); ++k) {
+            if (effectiveOpts[indices[k]] != effectiveOpts[indices[0]]) {
+                uniformOpts = false;
+                break;
+            }
         }
-        return;
-    }
-    const int passes=t.bySet && paths.size()>1 ? t.copies : 1;
-    for (int pass=0;pass<passes;++pass) {
-        for (int i=0;i<paths.size();++i) {
-            int remaining=t.copies/passes;
-            while (remaining>0) {
-                const int n=qMin(remaining,qMax(1,caps.maxCopies));
-                record(i,sendJob({paths[i]},{titles[i]},t,n,false));
-                remaining-=n;
+        const bool multi = t.bySet && indices.size() > 1 && uniformOpts && caps.multiCollated;
+        if (multi) {
+            QStringList groupPaths, groupTitles;
+            for (int idx : indices) {
+                groupPaths << paths[idx];
+                groupTitles << titles[idx];
+            }
+            int remaining = t.copies;
+            while (remaining > 0) {
+                const int n = qMin(remaining, qMax(1, caps.maxCopies));
+                const int id = sendJob(printerName, groupPaths, groupTitles, effectiveOpts[indices[0]], n, true);
+                for (int idx : indices) record(idx, id);
+                remaining -= n;
+            }
+            continue;
+        }
+        // Same printer with mixed per-file options (e.g. A3 + A4) or non-multiCollated:
+        // when bySet is enabled, submit pass-by-pass so sets still come out collated on that printer.
+        const int passes = t.bySet && indices.size() > 1 ? t.copies : 1;
+        for (int pass = 0; pass < passes; ++pass) {
+            for (int idx : indices) {
+                int remaining = t.copies / passes;
+                while (remaining > 0) {
+                    const int n = qMin(remaining, qMax(1, caps.maxCopies));
+                    const int id = sendJob(printerName, {paths[idx]}, {titles[idx]}, effectiveOpts[idx], n, false);
+                    record(idx, id);
+                    remaining -= n;
+                }
             }
         }
     }
@@ -219,7 +277,7 @@ QVector<Printer> printers() {
 }
 Capabilities capabilities(const QString &) {
     Capabilities caps;
-    caps.notice = "当前构建未启用 CUPS，仅支持界面预览与 PDF 合并。";
+    caps.notice = "当前构建未启用 CUPS，可使用「合并另存为 PDF」。";
     return caps;
 }
 void submitBatch(const QStringList &, const Batch &, const Status &) {

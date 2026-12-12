@@ -2,15 +2,20 @@
 #include "model.h"
 #include <QMainWindow>
 #include <QFutureWatcher>
+#include <QMap>
+#include <QSet>
+#include <QStringList>
+
 class QTreeWidget;
+class QTreeWidgetItem;
 class QComboBox;
 class QSpinBox;
 class QPushButton;
 class QLabel;
-class QFormLayout;
 class QLineEdit;
 class QSystemTrayIcon;
 class QProgressBar;
+
 class Window final : public QMainWindow {
 public:
     Window();
@@ -18,24 +23,45 @@ public:
 protected:
     void closeEvent(QCloseEvent *event) override;
 private:
+    bool isMergePdfMode() const;
+    QString defaultPrinter() const;
+    QString effectivePrinter(const QTreeWidgetItem *item) const;
+    QMap<QString, QString> defaultOptionsFor(const QString &printerName) const;
+    QMap<QString, QString> resolvedOptionsFor(const QTreeWidgetItem *item) const;
+    QString validateItem(const QTreeWidgetItem *item) const;
     void refreshPrinters();
-    void loadOptions();
+    void loadDefaultPrinterOptions();
+    void ensureCapabilities(const QString &printerName);
+    void rebuildOptionControls(const QString &printerName);
+    void updateItemSummary(QTreeWidgetItem *item);
+    void refreshQueueSummaries();
+    void syncSelectionControls();
+    void applySelectionPrinter();
+    void applySelectionRoleOverride(const QString &role, QComboBox *combo);
+    void resetSelectionOverrides();
     void updateActions();
-    void start(bool save);
+    void start();
     void requestExit();
     void showWindow();
+
     QTreeWidget *queue;
-    QComboBox *devices,*order;
+    QComboBox *devices, *order;
     QSpinBox *copies;
-    QWidget *settings,*optionBox,*advancedBox;
-    QPushButton *add,*remove,*clear,*print,*save,*refresh,*advanced;
-    QLabel *notice,*count,*rpcState;
+    QWidget *settings, *printControlsBox, *optionBox, *advancedBox, *overrideRow;
+    QPushButton *add, *remove, *clear, *actionButton, *refresh, *advanced, *resetOverrides;
+    QLabel *notice, *count, *rpcState, *selectionHint;
     QLineEdit *range;
+    QComboBox *itemPrinter, *itemMedia, *itemColor, *itemSides;
     QProgressBar *progress;
     QSystemTrayIcon *tray;
-    Capabilities caps;
-    QMap<QString,QComboBox *> controls;
+
+    QStringList physicalPrinters;
+    QMap<QString, Capabilities> capsCache;
+    QMap<QString, QString> capsErrors;
+    QSet<QString> capsLoading;
+    QMap<QString, QMap<QString, QString>> printerDefaults;
+    QMap<QString, QComboBox *> controls;
     QFutureWatcher<QString> work;
-    bool busy=false, ready=false, exiting=false;
-    int discovery=0;
+    bool busy = false, exiting = false;
+    int refreshGen = 0;
 };

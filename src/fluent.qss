@@ -3,10 +3,13 @@ QMainWindow, QWidget#canvas, QStatusBar { background: #f5f5f5; color: #202020; }
 QScrollArea#settingsScroll, QWidget#settingsPanel { background: transparent; }
 QLabel, QCheckBox { color: #242424; }
 QFrame#card { background: white; border: 1px solid #dedede; border-radius: 8px; }
+QFrame#subcard { background: #fafafa; border: 1px solid #e6e8ea; border-radius: 6px; }
 QLabel#heading { font-size: 22px; font-weight: 600; color: #1b1b1b; }
 QLabel#section { font-size: 15px; font-weight: 600; }
 QLabel#muted, QStatusBar { color: #5b6269; font-size: 12px; }
+QLabel#fieldLabel { color: #5b6269; font-size: 12px; }
 QLabel#notice { color: #895700; font-size: 12px; }
+QPushButton#subtle { padding: 3px 9px; font-size: 12px; }
 QPushButton, QComboBox, QSpinBox, QLineEdit { background: white; color: #202020; border: 1px solid #d2d2d2; border-bottom-color: #b4b4b4; border-radius: 5px; padding: 6px 10px; }
 QPushButton:hover { background: #f4f7fb; }
 QPushButton:pressed { background: #e8eff5; }

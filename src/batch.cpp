@@ -126,10 +126,12 @@ void runBatch(const Batch &batch, const Status &status) {
             }
             status(i, "正在准备");
             const int count = pageCount(pdf);
-            expected += count;
-            if ((saving && batch.files.size() > 1) || (!saving && !entry.range.trimmed().isEmpty())) {
+            const auto spans = ranges(entry.range, count);
+            for (const auto &span : spans) expected += (span.second - span.first + 1);
+            const bool hasRange = !entry.range.trimmed().isEmpty();
+            if ((saving && (batch.files.size() > 1 || hasRange)) || (!saving && hasRange)) {
                 QStringList parts;
-                for (auto span : ranges(saving ? QString() : entry.range, count)) {
+                for (auto span : spans) {
                     const QString part = prefix + "-" + QString::number(span.first) + ".pdf";
                     // Generate a printable appearance, including printable stamp annotations.
                     runTool("pdftocairo", {"-pdf", "-origpagesizes", "-f", QString::number(span.first),
