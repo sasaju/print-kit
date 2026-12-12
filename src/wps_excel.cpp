@@ -1,13 +1,16 @@
-#include <et/etapi.h>
-#include "wpshelper.h"
 #include <QFileInfo>
 #include <QDebug>
 #include <signal.h>
+#include <et/etapi.h>
+#include "wpshelper.h"
 
 using namespace etapi;
 
 static const IID kIidWorksheet = {
     0x000208D8, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
+};
+static const IID kIidIPageSetup = {
+    0x000208B4, 0x0001, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}
 };
 
 static bool mapExcelPaperSize(const QString &paper, XlPaperSize &out) {
@@ -87,7 +90,11 @@ int convertExcel(IKRpcClient *rpc, AllocateFn alloc, FreeFn release,
                             if (disp->QueryInterface(kIidWorksheet, reinterpret_cast<void **>(&ws)) == S_OK && ws) {
                                 PageSetup *ps = nullptr;
                                 if (ws->get_PageSetup(&ps) == S_OK && ps) {
-                                    ps->put_PaperSize(xlPaper);
+                                    IPageSetup *ips = nullptr;
+                                    if (ps->QueryInterface(kIidIPageSetup, reinterpret_cast<void **>(&ips)) == S_OK && ips) {
+                                        ips->put_PaperSize(xlPaper);
+                                        ips->Release();
+                                    }
                                     ps->Release();
                                 }
                                 ws->Release();

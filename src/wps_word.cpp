@@ -1,8 +1,8 @@
-#include <wps/wpsapi.h>
-#include "wpshelper.h"
 #include <QFileInfo>
 #include <QDebug>
 #include <signal.h>
+#include <wps/wpsapi.h>
+#include "wpshelper.h"
 
 using namespace wpsapi;
 
