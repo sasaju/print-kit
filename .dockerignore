@@ -1,0 +1,10 @@
+.git/
+.github/
+.vscode/
+build/
+build-*/
+dist/
+*.log
+*.deb
+*.tar.gz
+*.exe

@@ -1,0 +1,20 @@
+# Build outputs
+build/
+build-*/
+dist/
+.wpsrpc-sdk/
+*.o
+*.obj
+*.exe
+*.deb
+*.tar.gz
+moc_*.cpp
+qrc_*.cpp
+
+# IDE files
+.vscode/
+.idea/
+CMakeUserPresets.json
+*.user
+*.autosave
+*.log
