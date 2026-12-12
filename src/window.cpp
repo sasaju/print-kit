@@ -11,6 +11,7 @@
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -84,6 +85,10 @@ class NoWheelComboBox final : public QComboBox {
 public:
     explicit NoWheelComboBox(QWidget *parent = nullptr) : QComboBox(parent) {
         setFocusPolicy(Qt::StrongFocus);
+        auto listView = new QListView(this);
+        listView->setUniformItemSizes(true);
+        listView->setSpacing(1);
+        setView(listView);
     }
 protected:
     void wheelEvent(QWheelEvent *e) override { e->ignore(); }
@@ -157,7 +162,8 @@ protected:
         if (!topLevelItemCount()) {
             QPainter p(viewport());
             p.setPen(QColor("#606973"));
-            p.drawText(viewport()->rect(), Qt::AlignCenter, "拖入 Word、Excel、PPT、WPS 或 PDF 文件");
+            p.drawText(viewport()->rect(), Qt::AlignCenter,
+                       "拖入文件到此处\n支持 .doc / .docx / .xls / .xlsx / .ppt / .pptx / .wps / .et / .dps / .pdf");
         }
     }
 };
@@ -369,7 +375,7 @@ QWidget *Window::buildPrintPage() {
     connect(add, &QPushButton::clicked, this, [this] {
         addFiles(QFileDialog::getOpenFileNames(this,
             "添加文件", {},
-            "办公文档和 PDF (*.doc *.docx *.wps *.wpt *.xls *.xlsx *.et *.ett *.ppt *.pptx *.dps *.dpt *.pdf *.DOC *.DOCX *.WPS *.WPT *.XLS *.XLSX *.ET *.ETT *.PPT *.PPTX *.DPS *.DPT *.PDF);;所有文件 (*)"));
+            "支持的文件 (*.doc *.docx *.wps *.wpt *.xls *.xlsx *.et *.ett *.ppt *.pptx *.dps *.dpt *.pdf *.DOC *.DOCX *.WPS *.WPT *.XLS *.XLSX *.ET *.ETT *.PPT *.PPTX *.DPS *.DPT *.PDF);;所有文件 (*)"));
     });
     connect(remove, &QPushButton::clicked, this, [this] {
         qDeleteAll(queue->selectedItems()); syncSelectionControls(); updateActions();
@@ -556,8 +562,8 @@ QWidget *Window::buildAboutPage() {
     outer->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
 
     auto wrapper = card();
-    wrapper->setMaximumWidth(580);
-    wrapper->setMinimumWidth(460);
+    wrapper->setMaximumWidth(620);
+    wrapper->setMinimumWidth(520);
     auto lay = new QVBoxLayout(wrapper);
     lay->setContentsMargins(32, 30, 32, 28);
     lay->setSpacing(12);
@@ -584,16 +590,17 @@ QWidget *Window::buildAboutPage() {
 
     auto infoCard = card("subcard");
     auto infoForm = new QFormLayout(infoCard);
-    infoForm->setContentsMargins(16, 12, 16, 12);
-    infoForm->setSpacing(8);
-    auto fmtLabel = new QLabel("Word / Excel / PPT / WPS / PDF");
+    infoForm->setContentsMargins(18, 14, 18, 14);
+    infoForm->setSpacing(10);
+    auto fmtLabel = new QLabel(".doc / .docx / .xls / .xlsx / .ppt / .pptx / .wps / .et / .dps / .pdf");
+    fmtLabel->setWordWrap(true);
     auto featLabel = new QLabel("整套打印 · 多机与 A3/A4 混打 · 选页合并 PDF · 后台静默转换");
     featLabel->setWordWrap(true);
     auto giteeLink = new QLabel("<a href=\"https://gitee.com/sasaju/print-kit\" style=\"color:#005fb8;text-decoration:none;\">https://gitee.com/sasaju/print-kit</a>");
     giteeLink->setOpenExternalLinks(true);
     auto githubLink = new QLabel("<a href=\"https://github.com/sasaju/print-kit\" style=\"color:#005fb8;text-decoration:none;\">https://github.com/sasaju/print-kit</a>");
     githubLink->setOpenExternalLinks(true);
-    infoForm->addRow("支持格式", fmtLabel);
+    infoForm->addRow("支持后缀", fmtLabel);
     infoForm->addRow("主要功能", featLabel);
     infoForm->addRow("Gitee 仓库", giteeLink);
     infoForm->addRow("GitHub 仓库", githubLink);

@@ -19,9 +19,12 @@ QPushButton, QComboBox, QSpinBox, QLineEdit { background: white; color: #202020;
 QPushButton:hover { background: #f4f7fb; }
 QPushButton:pressed { background: #e8eff5; }
 QPushButton:focus, QComboBox:focus, QSpinBox:focus, QLineEdit:focus { border-color: #005fb8; }
+QComboBox { combobox-popup: 0; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 24px; border: 0; background: transparent; }
 QComboBox::down-arrow { image: url(:/chevron-down.png); width: 12px; height: 12px; }
-QComboBox QAbstractItemView { background: white; color: #202020; border: 1px solid #cccccc; selection-background-color: #e5eff9; selection-color: #153454; outline: 0; }
+QComboBox QAbstractItemView { background: white; color: #202020; border: 1px solid #c8cdd3; padding: 3px; selection-background-color: #e5eff9; selection-color: #153454; outline: 0; }
+QComboBox QAbstractItemView::item { min-height: 26px; padding: 3px 8px; border-radius: 4px; }
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected { background: #e5eff9; color: #153454; }
 QSpinBox { padding-right: 22px; }
 QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: border; width: 20px; border: 0; background: transparent; }
 QSpinBox::up-button { subcontrol-position: top right; margin-top: 2px; margin-right: 2px; }
