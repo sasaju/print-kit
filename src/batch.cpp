@@ -11,13 +11,18 @@
 #include <unistd.h>
 #endif
 
-QByteArray runTool(const QString &program, const QStringList &args, int timeout) {
+QByteArray runTool(const QString &program, const QStringList &args, int timeout,
+                   const QMap<QString,QString> &extraEnv) {
     QProcess proc;
     const bool isWpsHelper = program.endsWith("/print-kit-wps") || program.endsWith("\\print-kit-wps");
-    if (!isWpsHelper) {
+    if (!isWpsHelper || !extraEnv.isEmpty()) {
         auto env = QProcessEnvironment::systemEnvironment();
-        // Keep LC_CTYPE/UTF-8 intact so non-ASCII file paths stay valid; only normalize messages.
-        env.insert("LC_MESSAGES", "C");
+        if (!isWpsHelper) {
+            // Keep LC_CTYPE/UTF-8 intact so non-ASCII file paths stay valid; only normalize messages.
+            env.insert("LC_MESSAGES", "C");
+        }
+        for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it)
+            env.insert(it.key(), it.value());
         proc.setProcessEnvironment(env);
     }
     proc.start(program, args);

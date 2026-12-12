@@ -71,6 +71,8 @@ int main(int argc, char **argv) {
     };
     if (procArgs[0] && procArgs[1])
         rpc->setProcessArgs(2, procArgs);
+    // Allow slower ARM devices / cold starts enough time to bring up the RPC server (60s in usec).
+    rpc->setStartTimeout(60 * 1000 * 1000);
 
     _Application *app = nullptr;
     const HRESULT appHr = rpc->getWpsApplication(reinterpret_cast<IUnknown **>(&app));
@@ -78,6 +80,9 @@ int main(int argc, char **argv) {
     if (procArgs[0]) release(procArgs[0]);
     if (procArgs[1]) release(procArgs[1]);
     if (appHr != S_OK || !app) {
+        LONGLONG stalePid = 0;
+        if (rpc->getProcessPid(&stalePid) == S_OK && isDedicatedRpcProcess(stalePid))
+            kill(static_cast<pid_t>(stalePid), SIGTERM);
         qCritical() << "WPS RPC 无法创建文字应用实例，HRESULT" << QString::number(quint32(appHr), 16);
         return 4;
     }

@@ -30,5 +30,17 @@ QString WpsConverter::description() {
 void WpsConverter::toPdf(const QString &source, const QString &pdf) {
     const QString lib = library();
     if (lib.isEmpty() || !QFileInfo(helper()).isExecutable()) throw Failure(description());
-    runTool(helper(), {lib, source, pdf});
+    try {
+        runTool(helper(), {lib, source, pdf});
+    } catch (const Failure &e) {
+        const QString msg = QString::fromUtf8(e.what());
+        const QString bundledStdCpp = QFileInfo(lib).absolutePath() + "/libstdc++.so.6";
+        if (msg.contains("GLIBCXX_") && QFileInfo::exists(bundledStdCpp)) {
+            const QString existing = qEnvironmentVariable("LD_PRELOAD");
+            const QString preload = existing.isEmpty() ? bundledStdCpp : (bundledStdCpp + ":" + existing);
+            runTool(helper(), {lib, source, pdf}, 180000, {{"LD_PRELOAD", preload}});
+            return;
+        }
+        throw;
+    }
 }

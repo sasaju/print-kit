@@ -33,4 +33,5 @@ QVector<Printer> printers();
 Capabilities capabilities(const QString &printer);
 void submitBatch(const QStringList &paths, const Batch &batch, const Status &status);
 void runBatch(const Batch &batch, const Status &status);
-QByteArray runTool(const QString &program, const QStringList &args, int timeout = 180000);
+QByteArray runTool(const QString &program, const QStringList &args, int timeout = 180000,
+                   const QMap<QString,QString> &extraEnv = {});
