@@ -19,14 +19,35 @@ else()
     endif()
 endif()
 
+set(CORE_SOURCES
+    src/core/model.h
+    src/core/batch.cpp
+    src/core/converter.h
+    src/core/converter.cpp
+    src/core/cupsmanager.cpp
+)
+
+set(UI_SOURCES
+    src/ui/widgets.h
+    src/ui/settingspage.h
+    src/ui/settingspage.cpp
+    src/ui/aboutpage.h
+    src/ui/aboutpage.cpp
+    src/ui/window.h
+    src/ui/window.cpp
+)
+
+set(RESOURCE_FILES
+    resources/resources.qrc
+)
+
 add_executable(print-kit WIN32
     src/main.cpp
-    src/window.cpp
-    src/batch.cpp
-    src/converter.cpp
-    src/cupsmanager.cpp
-    src/resources.qrc
+    ${CORE_SOURCES}
+    ${UI_SOURCES}
+    ${RESOURCE_FILES}
 )
+target_include_directories(print-kit PRIVATE src)
 target_link_libraries(print-kit PRIVATE Qt5::Widgets Qt5::Concurrent)
 if(PRINT_KIT_HAS_CUPS)
     target_compile_definitions(print-kit PRIVATE PRINT_KIT_USE_CUPS)
@@ -42,8 +63,16 @@ install(TARGETS print-kit RUNTIME DESTINATION bin)
 
 set(WPS_SDK_ROOT "" CACHE PATH "WPS RPC SDK root containing include/wps/wpsapi.h")
 if(WPS_SDK_ROOT AND UNIX)
-    add_executable(print-kit-wps src/wpshelper.cpp src/wps_word.cpp src/wps_excel.cpp src/wps_ppt.cpp)
+    set(WPS_SOURCES
+        src/wps/wpshelper.h
+        src/wps/wpshelper.cpp
+        src/wps/wps_word.cpp
+        src/wps/wps_excel.cpp
+        src/wps/wps_ppt.cpp
+    )
+    add_executable(print-kit-wps ${WPS_SOURCES})
     target_include_directories(print-kit-wps PRIVATE
+        src/wps
         ${WPS_SDK_ROOT}/include
         ${WPS_SDK_ROOT}/include/common
         ${WPS_SDK_ROOT}/include/wps

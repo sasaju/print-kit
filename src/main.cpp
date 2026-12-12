@@ -1,7 +1,8 @@
-#include "window.h"
+#include "ui/window.h"
 #include <QApplication>
 #include <QFile>
 #include <QIcon>
+
 int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
@@ -14,9 +15,12 @@ int main(int argc, char **argv) {
     app.setDesktopFileName("print-kit");
 #endif
     app.setStyle("Fusion");
-    app.setWindowIcon(QIcon(":/app-icon.png"));
-    QFile style(":/fluent.qss");
-    if (style.open(QIODevice::ReadOnly)) app.setStyleSheet(QString::fromUtf8(style.readAll()));
+    app.setWindowIcon(QIcon(":/icons/app-icon.png"));
+
+    QFile style(":/styles/fluent.qss");
+    if (style.open(QIODevice::ReadOnly))
+        app.setStyleSheet(QString::fromUtf8(style.readAll()));
+
     Window window;
     QStringList files;
     for (const QString &arg : app.arguments().mid(1)) {

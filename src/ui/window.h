@@ -1,21 +1,22 @@
 #pragma once
-#include "model.h"
-#include <QMainWindow>
+#include "core/model.h"
 #include <QFutureWatcher>
+#include <QMainWindow>
 #include <QMap>
 #include <QSet>
 #include <QStringList>
 
-class QStackedWidget;
-class QTreeWidget;
-class QTreeWidgetItem;
 class QComboBox;
-class QSpinBox;
-class QPushButton;
 class QLabel;
 class QLineEdit;
-class QSystemTrayIcon;
 class QProgressBar;
+class QPushButton;
+class QSpinBox;
+class QStackedWidget;
+class QSystemTrayIcon;
+class QTreeWidget;
+class QTreeWidgetItem;
+class SettingsPage;
 
 class Window final : public QMainWindow {
 public:
@@ -26,9 +27,6 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 private:
     QWidget *buildPrintPage();
-    QWidget *buildSettingsPage();
-    QWidget *buildAboutPage();
-    void loadAppSettings();
     void updateWpsStatus();
     bool isMergePdfMode() const;
     QString defaultPrinter() const;
@@ -54,6 +52,7 @@ private:
 
     QStackedWidget *pages;
     QPushButton *navPrint, *navSettings, *navAbout;
+    SettingsPage *settingsPage;
 
     // Print page widgets
     QTreeWidget *queue;
@@ -67,11 +66,6 @@ private:
     QComboBox *itemPrinter, *itemMedia, *itemColor, *itemSides;
     QProgressBar *progress;
     QSystemTrayIcon *tray;
-
-    // Settings page widgets
-    QComboBox *prefCloseAction, *prefDefaultOrder, *prefPdfPaper;
-    QLineEdit *prefWpsPath;
-    QLabel *prefWpsStatus;
 
     QStringList physicalPrinters;
     QMap<QString, Capabilities> capsCache;

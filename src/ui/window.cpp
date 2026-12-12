@@ -1,33 +1,27 @@
-#include "window.h"
-#include "converter.h"
+#include "ui/window.h"
+#include "ui/aboutpage.h"
+#include "ui/settingspage.h"
+#include "ui/widgets.h"
+#include "core/converter.h"
 #include <QApplication>
 #include <QButtonGroup>
-#include <QComboBox>
-#include <QDragEnterEvent>
+#include <QCloseEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QHeaderView>
+#include <QHBoxLayout>
 #include <QIcon>
-#include <QLabel>
 #include <QLineEdit>
-#include <QListView>
 #include <QMenu>
 #include <QMessageBox>
-#include <QMimeData>
-#include <QPainter>
-#include <QPixmap>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSettings>
-#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QSystemTrayIcon>
-#include <QTreeWidget>
-#include <QWheelEvent>
+#include <QVBoxLayout>
 #include <QtConcurrentRun>
 
 namespace {
@@ -44,19 +38,9 @@ enum ItemRole {
     RolePdfPaper = Qt::UserRole + 5
 };
 
-const QVector<QPair<QString, QString>> kPdfPaperChoices = {
-    {"A4", "A4"},
-    {"A3", "A3"},
-    {"A5", "A5"},
-    {"B4", "B4"},
-    {"B5", "B5"},
-    {"Letter", "Letter"},
-    {"Legal", "Legal"}
-};
-
 QString pdfPaperLabel(const QString &value) {
     if (value == kPdfOrigSentinel) return "原文档大小";
-    for (const auto &ch : kPdfPaperChoices)
+    for (const auto &ch : ui::pdfPaperChoices())
         if (ch.first == value) return ch.second;
     return value;
 }
@@ -80,132 +64,41 @@ QString choiceLabel(const Option &o, const QString &value) {
     return {};
 }
 
-// Never change combo/spin values via mouse wheel; let parent scroll area scroll smoothly.
-class NoWheelComboBox final : public QComboBox {
-public:
-    explicit NoWheelComboBox(QWidget *parent = nullptr) : QComboBox(parent) {
-        setFocusPolicy(Qt::StrongFocus);
-        auto listView = new QListView(this);
-        listView->setUniformItemSizes(true);
-        listView->setSpacing(1);
-        setView(listView);
-    }
-protected:
-    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
-};
-
-class NoWheelSpinBox final : public QSpinBox {
-public:
-    explicit NoWheelSpinBox(QWidget *parent = nullptr) : QSpinBox(parent) {
-        setFocusPolicy(Qt::StrongFocus);
-    }
-protected:
-    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
-};
-
-// Single-line label that elides overflow text without stretching its container, with full tooltip.
-class ElidedLabel final : public QLabel {
-public:
-    explicit ElidedLabel(const QString &text = {}, QWidget *parent = nullptr) : QLabel(text, parent) {
-        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        setMinimumWidth(0);
-    }
-    QSize minimumSizeHint() const override {
-        return QSize(0, fontMetrics().height());
-    }
-protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        const QString elided = fontMetrics().elidedText(text(), Qt::ElideRight, width());
-        p.setPen(palette().color(foregroundRole()));
-        p.drawText(rect(), alignment() | Qt::AlignVCenter, elided);
-    }
-};
-
-class FileQueue final : public QTreeWidget {
-public:
-    std::function<void(const QStringList &)> receive;
-    FileQueue() {
-        setColumnCount(4);
-        setHeaderLabels({"文件", "页码", "特殊设置", "状态"});
-        setRootIsDecorated(false);
-        setSelectionMode(QAbstractItemView::ExtendedSelection);
-        setDragDropMode(QAbstractItemView::InternalMove);
-        setDefaultDropAction(Qt::MoveAction);
-        setDropIndicatorShown(true);
-        header()->setStretchLastSection(false);
-        header()->setSectionResizeMode(0, QHeaderView::Stretch);
-        header()->setSectionResizeMode(1, QHeaderView::Interactive);
-        header()->setSectionResizeMode(2, QHeaderView::Interactive);
-        header()->setSectionResizeMode(3, QHeaderView::Interactive);
-        setColumnWidth(1, 74);
-        setColumnWidth(2, 160);
-        setColumnWidth(3, 108);
-    }
-protected:
-    void dragEnterEvent(QDragEnterEvent *e) override {
-        if (e->mimeData()->hasUrls()) e->acceptProposedAction();
-        else QTreeWidget::dragEnterEvent(e);
-    }
-    void dragMoveEvent(QDragMoveEvent *e) override {
-        if (e->mimeData()->hasUrls()) e->acceptProposedAction();
-        else QTreeWidget::dragMoveEvent(e);
-    }
-    void dropEvent(QDropEvent *e) override {
-        if (!e->mimeData()->hasUrls()) { QTreeWidget::dropEvent(e); return; }
-        QStringList paths;
-        for (const auto &u : e->mimeData()->urls()) if (u.isLocalFile()) paths << u.toLocalFile();
-        receive(paths); e->acceptProposedAction();
-    }
-    void paintEvent(QPaintEvent *e) override {
-        QTreeWidget::paintEvent(e);
-        if (!topLevelItemCount()) {
-            QPainter p(viewport());
-            p.setPen(QColor("#606973"));
-            p.drawText(viewport()->rect(), Qt::AlignCenter,
-                       "拖入文件到此处\n支持 .doc / .docx / .xls / .xlsx / .ppt / .pptx / .wps / .et / .dps / .pdf");
-        }
-    }
-};
-
-QLabel *label(const QString &s, const char *name) {
-    auto l = new QLabel(s); l->setObjectName(name); return l;
-}
-QFrame *card(const char *name = "card") {
-    auto f = new QFrame; f->setObjectName(name); return f;
-}
 void emptyLayout(QLayout *layout) {
-    while (auto it = layout->takeAt(0)) { delete it->widget(); delete it; }
+    while (auto *it = layout->takeAt(0)) { delete it->widget(); delete it; }
 }
+
 template<class Fn, class Done>
-void load(QObject *owner, Fn fn, Done done) {
+void loadAsync(QObject *owner, Fn fn, Done done) {
     using T = decltype(fn());
-    auto w = new QFutureWatcher<T>(owner);
+    auto *w = new QFutureWatcher<T>(owner);
     QObject::connect(w, &QFutureWatcher<T>::finished, owner, [w, done] {
         done(w->result()); w->deleteLater();
     });
     w->setFuture(QtConcurrent::run(fn));
 }
-}
+} // namespace
 
 Window::Window() {
     setWindowTitle("打印清单");
-    setWindowIcon(QIcon(":/app-icon.png"));
+    setWindowIcon(QIcon(":/icons/app-icon.png"));
     resize(1100, 710);
 
-    auto canvas = new QWidget; canvas->setObjectName("canvas"); setCentralWidget(canvas);
-    auto outer = new QVBoxLayout(canvas);
+    auto *canvas = new QWidget;
+    canvas->setObjectName("canvas");
+    setCentralWidget(canvas);
+    auto *outer = new QVBoxLayout(canvas);
     outer->setContentsMargins(18, 12, 18, 16);
     outer->setSpacing(10);
 
     // Compact top-left icon navigation strip (no menu bar, no redundant title heading)
-    auto topBar = new QHBoxLayout;
+    auto *topBar = new QHBoxLayout;
     topBar->setContentsMargins(2, 0, 2, 0);
     topBar->setSpacing(6);
-    auto navGroup = new QButtonGroup(this);
+    auto *navGroup = new QButtonGroup(this);
     navGroup->setExclusive(true);
     auto makeNavBtn = [&](const QString &iconPath, const QString &tip, int pageIdx) {
-        auto btn = new QPushButton;
+        auto *btn = new QPushButton;
         btn->setObjectName("navIcon");
         btn->setCheckable(true);
         btn->setFixedSize(36, 34);
@@ -217,26 +110,36 @@ Window::Window() {
         topBar->addWidget(btn);
         return btn;
     };
-    navPrint = makeNavBtn(":/icon-print.png", "打印队列", 0);
-    navSettings = makeNavBtn(":/icon-settings.png", "设置", 1);
-    navAbout = makeNavBtn(":/icon-about.png", "关于", 2);
+    navPrint = makeNavBtn(":/icons/icon-print.png", "打印队列", 0);
+    navSettings = makeNavBtn(":/icons/icon-settings.png", "设置", 1);
+    navAbout = makeNavBtn(":/icons/icon-about.png", "关于", 2);
     navPrint->setChecked(true);
     topBar->addStretch();
     outer->addLayout(topBar);
 
+    settingsPage = new SettingsPage;
     pages = new QStackedWidget;
     pages->addWidget(buildPrintPage());
-    pages->addWidget(buildSettingsPage());
-    pages->addWidget(buildAboutPage());
+    pages->addWidget(settingsPage);
+    pages->addWidget(new AboutPage);
     outer->addWidget(pages, 1);
 
     connect(navGroup, QOverload<int>::of(&QButtonGroup::buttonClicked), this, [this](int idx) {
         switchToPage(idx);
     });
 
-    rpcState = label(WpsConverter::description(), "muted"); statusBar()->addPermanentWidget(rpcState);
+    settingsPage->onCloseToTrayChanged = [this](bool v) { closeToTray = v; };
+    settingsPage->onDefaultOrderChanged = [this](int idx) { order->setCurrentIndex(idx); };
+    settingsPage->onDefaultPdfPaperChanged = [this](const QString &val) {
+        const int idx = pdfPaperSize->findData(val);
+        if (idx >= 0) pdfPaperSize->setCurrentIndex(idx);
+    };
+    settingsPage->onWpsConfigChanged = [this] { updateWpsStatus(); };
+
+    rpcState = ui::makeLabel(WpsConverter::description(), "muted");
+    statusBar()->addPermanentWidget(rpcState);
 #ifdef Q_OS_LINUX
-    load(this, [] {
+    loadAsync(this, [] {
         QProcess p;
         p.start("dpkg-query", {"-W", "-f=${db:Status-Abbrev} ${Version}\\n", "wps-office",
                                "cn.wps.wps-office-pro", "cn.wps.wps-office"});
@@ -249,13 +152,19 @@ Window::Window() {
         updateWpsStatus();
     });
 #endif
-    progress = new QProgressBar; progress->setMaximumWidth(110); progress->setTextVisible(false);
-    progress->setFixedHeight(5); statusBar()->addPermanentWidget(progress); progress->hide();
+    progress = new QProgressBar;
+    progress->setMaximumWidth(110);
+    progress->setTextVisible(false);
+    progress->setFixedHeight(5);
+    statusBar()->addPermanentWidget(progress);
+    progress->hide();
 
-    tray = new QSystemTrayIcon(QIcon(":/app-icon.png"), this);
-    auto menu = new QMenu(this); menu->addAction("显示主窗口", this, [this] { showWindow(); });
+    tray = new QSystemTrayIcon(QIcon(":/icons/app-icon.png"), this);
+    auto *menu = new QMenu(this);
+    menu->addAction("显示主窗口", this, [this] { showWindow(); });
     menu->addAction("退出", this, [this] { requestExit(); });
-    tray->setContextMenu(menu); tray->setToolTip("打印清单");
+    tray->setContextMenu(menu);
+    tray->setToolTip("打印清单");
     connect(tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) showWindow();
     });
@@ -275,7 +184,12 @@ Window::Window() {
         if (exiting) qApp->quit();
     });
 
-    loadAppSettings();
+    settingsPage->reload();
+    closeToTray = settingsPage->closeToTray();
+    order->setCurrentIndex(settingsPage->defaultOrder());
+    const int pIdx = pdfPaperSize->findData(settingsPage->defaultPdfPaper());
+    if (pIdx >= 0) pdfPaperSize->setCurrentIndex(pIdx);
+
     updateWpsStatus();
     syncSelectionControls();
     updateActions();
@@ -291,31 +205,31 @@ void Window::switchToPage(int index) {
 }
 
 QWidget *Window::buildPrintPage() {
-    auto page = new QWidget;
-    auto columns = new QHBoxLayout(page);
+    auto *page = new QWidget;
+    auto *columns = new QHBoxLayout(page);
     columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(14);
 
     // Left card: file queue + per-file/batch override controls
-    auto left = card(); columns->addWidget(left, 3);
-    auto list = new QVBoxLayout(left); list->setContentsMargins(15, 15, 15, 15); list->setSpacing(10);
-    auto title = new QHBoxLayout; list->addLayout(title);
-    title->addWidget(label("文件队列", "section")); title->addStretch();
-    count = label("0 个文件", "muted"); title->addWidget(count);
-    auto tools = new QHBoxLayout; list->addLayout(tools);
+    auto *left = ui::makeCard(); columns->addWidget(left, 3);
+    auto *list = new QVBoxLayout(left); list->setContentsMargins(15, 15, 15, 15); list->setSpacing(10);
+    auto *title = new QHBoxLayout; list->addLayout(title);
+    title->addWidget(ui::makeLabel("文件队列", "section")); title->addStretch();
+    count = ui::makeLabel("0 个文件", "muted"); title->addWidget(count);
+    auto *tools = new QHBoxLayout; list->addLayout(tools);
     add = new QPushButton("添加文件"); remove = new QPushButton("移除"); clear = new QPushButton("清空");
     tools->addWidget(add); tools->addStretch(); tools->addWidget(remove); tools->addWidget(clear);
-    auto fileQueue = new FileQueue; queue = fileQueue;
+    auto *fileQueue = new ui::FileQueue; queue = fileQueue;
     fileQueue->receive = [this](const QStringList &paths) { addFiles(paths); };
     list->addWidget(queue, 1);
 
-    auto overrideBox = card("subcard");
-    auto overrideLayout = new QVBoxLayout(overrideBox);
+    auto *overrideBox = ui::makeCard("subcard");
+    auto *overrideLayout = new QVBoxLayout(overrideBox);
     overrideLayout->setContentsMargins(12, 10, 12, 10);
     overrideLayout->setSpacing(8);
 
-    auto selHeader = new QHBoxLayout; selHeader->setSpacing(8);
-    selectionHint = new ElidedLabel("未选中文件（支持 Ctrl / Shift 多选批量设置）");
+    auto *selHeader = new QHBoxLayout; selHeader->setSpacing(8);
+    selectionHint = new ui::ElidedLabel("未选中文件（支持 Ctrl / Shift 多选批量设置）");
     selectionHint->setObjectName("muted");
     resetOverrides = new QPushButton("恢复默认");
     resetOverrides->setObjectName("subtle");
@@ -323,24 +237,24 @@ QWidget *Window::buildPrintPage() {
     selHeader->addWidget(resetOverrides, 0);
     overrideLayout->addLayout(selHeader);
 
-    auto pageRow = new QHBoxLayout; pageRow->setSpacing(8);
+    auto *pageRow = new QHBoxLayout; pageRow->setSpacing(8);
     pageRow->addWidget(new QLabel("页码"));
     range = new QLineEdit; range->setPlaceholderText("全部页，或输入 1-3,5");
     pageRow->addWidget(range, 1);
     overrideLayout->addLayout(pageRow);
 
     overrideRow = new QWidget;
-    auto fieldsRow = new QHBoxLayout(overrideRow);
+    auto *fieldsRow = new QHBoxLayout(overrideRow);
     fieldsRow->setContentsMargins(0, 0, 0, 0);
     fieldsRow->setSpacing(8);
     auto makeField = [&](const QString &titleText, QComboBox *&combo, QLabel **outLabel = nullptr) {
-        auto box = new QWidget;
-        auto v = new QVBoxLayout(box);
+        auto *box = new QWidget;
+        auto *v = new QVBoxLayout(box);
         v->setContentsMargins(0, 0, 0, 0);
         v->setSpacing(4);
-        auto lbl = label(titleText, "fieldLabel");
+        auto *lbl = ui::makeLabel(titleText, "fieldLabel");
         if (outLabel) *outLabel = lbl;
-        combo = new NoWheelComboBox;
+        combo = new ui::NoWheelComboBox;
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(5);
         v->addWidget(lbl);
@@ -348,7 +262,7 @@ QWidget *Window::buildPrintPage() {
         return box;
     };
     itemPrinterCol = makeField("打印机", itemPrinter);
-    auto itemMediaCol = makeField("纸张", itemMedia, &itemMediaLabel);
+    auto *itemMediaCol = makeField("纸张", itemMedia, &itemMediaLabel);
     itemColorCol = makeField("色彩", itemColor);
     itemSidesCol = makeField("单双面", itemSides);
     fieldsRow->addWidget(itemPrinterCol, 2);
@@ -360,7 +274,7 @@ QWidget *Window::buildPrintPage() {
 
     connect(range, &QLineEdit::textEdited, this, [this](const QString &s) {
         if (queue->selectedItems().size() == 1) {
-            auto item = queue->selectedItems().first();
+            auto *item = queue->selectedItems().first();
             item->setData(1, Qt::UserRole, s);
             updateItemSummary(item);
             updateActions();
@@ -385,35 +299,35 @@ QWidget *Window::buildPrintPage() {
     });
 
     // Right card: default print settings + single primary action button
-    auto right = card(); right->setMinimumWidth(295); columns->addWidget(right, 2);
-    auto panel = new QVBoxLayout(right); panel->setContentsMargins(15, 15, 15, 15); panel->setSpacing(10);
-    panel->addWidget(label("打印设置", "section"));
-    auto scroll = new QScrollArea; scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
+    auto *right = ui::makeCard(); right->setMinimumWidth(295); columns->addWidget(right, 2);
+    auto *panel = new QVBoxLayout(right); panel->setContentsMargins(15, 15, 15, 15); panel->setSpacing(10);
+    panel->addWidget(ui::makeLabel("打印设置", "section"));
+    auto *scroll = new QScrollArea; scroll->setWidgetResizable(true); scroll->setFrameShape(QFrame::NoFrame);
     scroll->setObjectName("settingsScroll");
     settings = new QWidget; settings->setObjectName("settingsPanel"); scroll->setWidget(settings); panel->addWidget(scroll, 1);
-    auto controlsLayout = new QVBoxLayout(settings); controlsLayout->setContentsMargins(1, 4, 3, 5); controlsLayout->setSpacing(8);
-    auto printerRow = new QHBoxLayout; devices = new NoWheelComboBox; refresh = new QPushButton("刷新");
+    auto *controlsLayout = new QVBoxLayout(settings); controlsLayout->setContentsMargins(1, 4, 3, 5); controlsLayout->setSpacing(8);
+    auto *printerRow = new QHBoxLayout; devices = new ui::NoWheelComboBox; refresh = new QPushButton("刷新");
     devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     devices->setMinimumContentsLength(10);
     printerRow->addWidget(devices, 1); printerRow->addWidget(refresh);
     controlsLayout->addWidget(new QLabel("默认打印机")); controlsLayout->addLayout(printerRow);
 
     pdfOptionsBox = new QWidget;
-    auto pdfForm = new QFormLayout(pdfOptionsBox);
+    auto *pdfForm = new QFormLayout(pdfOptionsBox);
     pdfForm->setContentsMargins(0, 2, 0, 0);
-    pdfPaperSize = new NoWheelComboBox;
+    pdfPaperSize = new ui::NoWheelComboBox;
     pdfPaperSize->addItem("原文档大小", "");
-    for (const auto &ch : kPdfPaperChoices) pdfPaperSize->addItem(ch.second, ch.first);
+    for (const auto &ch : ui::pdfPaperChoices()) pdfPaperSize->addItem(ch.second, ch.first);
     pdfForm->addRow("页面大小", pdfPaperSize);
     controlsLayout->addWidget(pdfOptionsBox);
     pdfOptionsBox->hide();
 
     printControlsBox = new QWidget;
-    auto printBoxLayout = new QVBoxLayout(printControlsBox);
+    auto *printBoxLayout = new QVBoxLayout(printControlsBox);
     printBoxLayout->setContentsMargins(0, 2, 0, 0); printBoxLayout->setSpacing(8);
-    auto base = new QFormLayout; base->setContentsMargins(0, 0, 0, 0); printBoxLayout->addLayout(base);
-    copies = new NoWheelSpinBox; copies->setRange(1, 999); base->addRow("份数", copies);
-    order = new NoWheelComboBox; order->addItems({"按整套", "按文件"}); base->addRow("打印顺序", order);
+    auto *base = new QFormLayout; base->setContentsMargins(0, 0, 0, 0); printBoxLayout->addLayout(base);
+    copies = new ui::NoWheelSpinBox; copies->setRange(1, 999); base->addRow("份数", copies);
+    order = new ui::NoWheelComboBox; order->addItems({"按整套", "按文件"}); base->addRow("打印顺序", order);
     optionBox = new QWidget; new QFormLayout(optionBox); optionBox->layout()->setContentsMargins(0, 0, 0, 0);
     printBoxLayout->addWidget(optionBox);
     advanced = new QPushButton("驱动高级选项"); advanced->setCheckable(true);
@@ -423,7 +337,7 @@ QWidget *Window::buildPrintPage() {
     connect(advanced, &QPushButton::toggled, advancedBox, &QWidget::setVisible);
     controlsLayout->addWidget(printControlsBox);
 
-    notice = label("", "notice"); notice->setWordWrap(true); controlsLayout->addWidget(notice);
+    notice = ui::makeLabel("", "notice"); notice->setWordWrap(true); controlsLayout->addWidget(notice);
     controlsLayout->addStretch();
 
     actionButton = new QPushButton("开始打印"); actionButton->setObjectName("primary");
@@ -440,199 +354,11 @@ QWidget *Window::buildPrintPage() {
     return page;
 }
 
-QWidget *Window::buildSettingsPage() {
-    auto page = new QWidget;
-    auto outer = new QVBoxLayout(page);
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
-
-    auto wrapper = card();
-    wrapper->setMaximumWidth(660);
-    wrapper->setMinimumWidth(520);
-    auto lay = new QVBoxLayout(wrapper);
-    lay->setContentsMargins(24, 22, 24, 22);
-    lay->setSpacing(16);
-
-    lay->addWidget(label("设置", "section"));
-
-    auto generalGroup = card("subcard");
-    auto generalForm = new QFormLayout(generalGroup);
-    generalForm->setContentsMargins(16, 14, 16, 14);
-    generalForm->setSpacing(12);
-
-    prefCloseAction = new NoWheelComboBox;
-    prefCloseAction->addItem("最小化到系统托盘（推荐）", true);
-    prefCloseAction->addItem("直接退出程序", false);
-    generalForm->addRow("关闭窗口时", prefCloseAction);
-
-    prefDefaultOrder = new NoWheelComboBox;
-    prefDefaultOrder->addItem("按整套（A-B-C，A-B-C）", 0);
-    prefDefaultOrder->addItem("按文件（A-A，B-B，C-C）", 1);
-    generalForm->addRow("默认打印顺序", prefDefaultOrder);
-
-    prefPdfPaper = new NoWheelComboBox;
-    prefPdfPaper->addItem("原文档大小", "");
-    for (const auto &ch : kPdfPaperChoices) prefPdfPaper->addItem(ch.second, ch.first);
-    generalForm->addRow("合并 PDF 默认页面大小", prefPdfPaper);
-    lay->addWidget(generalGroup);
-
-    auto wpsGroup = card("subcard");
-    auto wpsLay = new QVBoxLayout(wpsGroup);
-    wpsLay->setContentsMargins(16, 14, 16, 14);
-    wpsLay->setSpacing(10);
-    auto wpsHead = new QHBoxLayout;
-    wpsHead->addWidget(label("办公文档转换（WPS）", "fieldLabel"));
-    wpsHead->addStretch();
-    auto recheckBtn = new QPushButton("重新检测");
-    recheckBtn->setObjectName("subtle");
-    wpsHead->addWidget(recheckBtn);
-    wpsLay->addLayout(wpsHead);
-
-    prefWpsStatus = label("", "muted");
-    prefWpsStatus->setWordWrap(true);
-    wpsLay->addWidget(prefWpsStatus);
-
-    auto pathRow = new QHBoxLayout; pathRow->setSpacing(8);
-    prefWpsPath = new QLineEdit;
-    prefWpsPath->setPlaceholderText("留空自动检测（可选填 WPS office6 目录或 librpcwpsapi*.so 路径）");
-    auto browseBtn = new QPushButton("浏览");
-    auto clearPathBtn = new QPushButton("清除");
-    pathRow->addWidget(prefWpsPath, 1);
-    pathRow->addWidget(browseBtn);
-    pathRow->addWidget(clearPathBtn);
-    wpsLay->addLayout(pathRow);
-    lay->addWidget(wpsGroup);
-
-    auto footer = new QHBoxLayout;
-    auto savedTip = label("更改会自动保存并立即生效", "muted");
-    auto resetBtn = new QPushButton("恢复默认设置");
-    footer->addWidget(savedTip);
-    footer->addStretch();
-    footer->addWidget(resetBtn);
-    lay->addLayout(footer);
-
-    outer->addWidget(wrapper);
-    outer->addStretch();
-
-    connect(prefCloseAction, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        closeToTray = prefCloseAction->currentData().toBool();
-        QSettings("print-kit", "print-kit").setValue("closeToTray", closeToTray);
-    });
-    connect(prefDefaultOrder, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const int idx = prefDefaultOrder->currentData().toInt();
-        QSettings("print-kit", "print-kit").setValue("defaultOrder", idx);
-        order->setCurrentIndex(idx);
-    });
-    connect(prefPdfPaper, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const QString val = prefPdfPaper->currentData().toString();
-        QSettings("print-kit", "print-kit").setValue("defaultPdfPaper", val);
-        const int idx = pdfPaperSize->findData(val);
-        if (idx >= 0) pdfPaperSize->setCurrentIndex(idx);
-    });
-    connect(prefWpsPath, &QLineEdit::editingFinished, this, [this] {
-        QSettings("print-kit", "print-kit").setValue("wpsRpcPath", prefWpsPath->text().trimmed());
-        updateWpsStatus();
-    });
-    connect(browseBtn, &QPushButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, "选择 WPS office6 目录");
-        if (dir.isEmpty()) return;
-        prefWpsPath->setText(dir);
-        QSettings("print-kit", "print-kit").setValue("wpsRpcPath", dir);
-        updateWpsStatus();
-    });
-    connect(clearPathBtn, &QPushButton::clicked, this, [this] {
-        prefWpsPath->clear();
-        QSettings("print-kit", "print-kit").remove("wpsRpcPath");
-        updateWpsStatus();
-    });
-    connect(recheckBtn, &QPushButton::clicked, this, [this] { updateWpsStatus(); });
-    connect(resetBtn, &QPushButton::clicked, this, [this] {
-        QSettings("print-kit", "print-kit").clear();
-        loadAppSettings();
-        updateWpsStatus();
-    });
-
-    return page;
-}
-
-QWidget *Window::buildAboutPage() {
-    auto page = new QWidget;
-    auto outer = new QVBoxLayout(page);
-    outer->setContentsMargins(0, 0, 0, 0);
-    outer->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
-
-    auto wrapper = card();
-    wrapper->setMaximumWidth(620);
-    wrapper->setMinimumWidth(520);
-    auto lay = new QVBoxLayout(wrapper);
-    lay->setContentsMargins(32, 30, 32, 28);
-    lay->setSpacing(12);
-    lay->setAlignment(Qt::AlignHCenter);
-
-    auto logo = new QLabel;
-    logo->setAlignment(Qt::AlignCenter);
-    logo->setPixmap(QPixmap(":/app-icon.png").scaled(76, 76, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    lay->addWidget(logo);
-
-    auto appTitle = label("打印清单 (Print Kit)", "aboutTitle");
-    appTitle->setAlignment(Qt::AlignCenter);
-    lay->addWidget(appTitle);
-
-    auto versionBadge = label("v" + qApp->applicationVersion(), "badge");
-    versionBadge->setAlignment(Qt::AlignCenter);
-    lay->addWidget(versionBadge, 0, Qt::AlignHCenter);
-
-    auto desc = label("适用于 ARM、Linux 国产系统的批量打印与 PDF 合并工具。\n"
-                      "把文档拖进队列排好顺序，即可一键整套打印或合并保存。", "muted");
-    desc->setAlignment(Qt::AlignCenter);
-    desc->setWordWrap(true);
-    lay->addWidget(desc);
-
-    auto infoCard = card("subcard");
-    auto infoForm = new QFormLayout(infoCard);
-    infoForm->setContentsMargins(18, 14, 18, 14);
-    infoForm->setSpacing(10);
-    auto fmtLabel = new QLabel(".doc / .docx / .xls / .xlsx / .ppt / .pptx / .wps / .et / .dps / .pdf");
-    fmtLabel->setWordWrap(true);
-    auto featLabel = new QLabel("整套打印 · 多机与 A3/A4 混打 · 选页合并 PDF · 后台静默转换");
-    featLabel->setWordWrap(true);
-    auto giteeLink = new QLabel("<a href=\"https://gitee.com/sasaju/print-kit\" style=\"color:#005fb8;text-decoration:none;\">https://gitee.com/sasaju/print-kit</a>");
-    giteeLink->setOpenExternalLinks(true);
-    auto githubLink = new QLabel("<a href=\"https://github.com/sasaju/print-kit\" style=\"color:#005fb8;text-decoration:none;\">https://github.com/sasaju/print-kit</a>");
-    githubLink->setOpenExternalLinks(true);
-    infoForm->addRow("支持后缀", fmtLabel);
-    infoForm->addRow("主要功能", featLabel);
-    infoForm->addRow("Gitee 仓库", giteeLink);
-    infoForm->addRow("GitHub 仓库", githubLink);
-    lay->addWidget(infoCard);
-
-    outer->addWidget(wrapper);
-    outer->addStretch();
-    return page;
-}
-
-void Window::loadAppSettings() {
-    QSettings s("print-kit", "print-kit");
-    closeToTray = s.value("closeToTray", true).toBool();
-    const int defOrder = qBound(0, s.value("defaultOrder", 0).toInt(), 1);
-    const QString defPaper = s.value("defaultPdfPaper", "").toString();
-    const QString customWps = s.value("wpsRpcPath", "").toString();
-
-    prefCloseAction->setCurrentIndex(qMax(0, prefCloseAction->findData(closeToTray)));
-    prefDefaultOrder->setCurrentIndex(qMax(0, prefDefaultOrder->findData(defOrder)));
-    prefPdfPaper->setCurrentIndex(qMax(0, prefPdfPaper->findData(defPaper)));
-    prefWpsPath->setText(customWps);
-
-    order->setCurrentIndex(defOrder);
-    const int pIdx = pdfPaperSize->findData(defPaper);
-    if (pIdx >= 0) pdfPaperSize->setCurrentIndex(pIdx);
-}
-
 void Window::updateWpsStatus() {
     const QString desc = WpsConverter::description();
     const QString full = wpsPkgVersion.isEmpty() ? desc : ("WPS " + wpsPkgVersion + " · " + desc);
     rpcState->setText(full);
-    if (prefWpsStatus) prefWpsStatus->setText("当前状态：" + full);
+    if (settingsPage) settingsPage->setWpsStatusText(full);
 }
 
 bool Window::isMergePdfMode() const {
@@ -663,7 +389,6 @@ QMap<QString, QString> Window::defaultOptionsFor(const QString &printerName) con
     const auto saved = printerDefaults.value(printerName);
     for (const auto &o : caps.options) {
         if (o.advanced) {
-            // Advanced PPD options are strictly optional: only send if the user explicitly overrode them.
             const QString ov = saved.value(o.key);
             if (!ov.isEmpty() && !choiceLabel(o, ov).isEmpty())
                 result.insert(o.key, ov);
@@ -725,7 +450,7 @@ void Window::addFiles(const QStringList &paths) {
                                        f.fileName() + "：不支持此文件");
             continue;
         }
-        auto item = new QTreeWidgetItem(queue, {f.fileName(), "全部", "默认", "待处理"});
+        auto *item = new QTreeWidgetItem(queue, {f.fileName(), "全部", "默认", "待处理"});
         item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
         item->setData(0, RolePath, f.absoluteFilePath());
         item->setToolTip(0, f.absoluteFilePath());
@@ -742,7 +467,7 @@ void Window::refreshPrinters() {
     capsCache.clear(); capsErrors.clear(); capsLoading.clear();
     refresh->setEnabled(false); devices->setEnabled(false);
     notice->setText("正在查找打印机…"); updateActions();
-    load(this, [] { return printers(); }, [this, old, gen](QVector<Printer> found) {
+    loadAsync(this, [] { return printers(); }, [this, old, gen](QVector<Printer> found) {
         if (gen != refreshGen) return;
         physicalPrinters.clear();
         devices->blockSignals(true); devices->clear();
@@ -753,11 +478,8 @@ void Window::refreshPrinters() {
             if ((old.isEmpty() && p.isDefault) || p.name == old) selected = devices->count() - 1;
         }
         devices->addItem("合并另存为 PDF", kMergePdfPrinter);
-        if (old == kMergePdfPrinter || found.isEmpty()) {
-            selected = devices->count() - 1;
-        } else if (selected < 0) {
-            selected = 0;
-        }
+        if (old == kMergePdfPrinter || found.isEmpty()) selected = devices->count() - 1;
+        else if (selected < 0) selected = 0;
         devices->setCurrentIndex(selected);
         devices->blockSignals(false);
         refresh->setEnabled(true); devices->setEnabled(true);
@@ -775,7 +497,7 @@ void Window::ensureCapabilities(const QString &printerName) {
         return;
     capsLoading.insert(printerName);
     const int gen = refreshGen;
-    load(this, [printerName] {
+    loadAsync(this, [printerName] {
         try { return qMakePair(capabilities(printerName), QString()); }
         catch (const std::exception &e) { return qMakePair(Capabilities(), QString::fromUtf8(e.what())); }
     }, [this, printerName, gen](QPair<Capabilities, QString> result) {
@@ -801,12 +523,12 @@ void Window::rebuildOptionControls(const QString &printerName) {
     const auto saved = printerDefaults.value(printerName);
     bool hasAdvanced = false;
     for (const auto &o : caps.options) {
-        auto combo = new NoWheelComboBox;
+        auto *combo = new ui::NoWheelComboBox;
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(6);
         if (o.advanced) {
             if (!hasAdvanced) {
-                auto advHint = label("以下为可选项，保留「默认」将交由打印机驱动自行决定。", "muted");
+                auto *advHint = ui::makeLabel("以下为可选项，保留「默认」将交由打印机驱动自行决定。", "muted");
                 advHint->setWordWrap(true);
                 static_cast<QFormLayout *>(advancedBox->layout())->addRow(advHint);
                 hasAdvanced = true;
@@ -981,7 +703,7 @@ void Window::syncSelectionControls() {
                 itemMedia->addItem("（多项不同）", kMixedSentinel);
             itemMedia->addItem("跟随默认", "");
             itemMedia->addItem("原文档大小", kPdfOrigSentinel);
-            for (const auto &ch : kPdfPaperChoices) itemMedia->addItem(ch.second, ch.first);
+            for (const auto &ch : ui::pdfPaperChoices()) itemMedia->addItem(ch.second, ch.first);
             if (distinctVals.size() == 1)
                 itemMedia->setCurrentIndex(qMax(0, itemMedia->findData(*distinctVals.cbegin())));
             else
@@ -1305,7 +1027,7 @@ void Window::start() {
         try {
             runBatch(b, [this](int row, const QString &s) {
                 QMetaObject::invokeMethod(this, [this, row, s] {
-                    auto item = queue->topLevelItem(row); if (!item) return;
+                    auto *item = queue->topLevelItem(row); if (!item) return;
                     item->setText(3, s); item->setToolTip(3, s);
                     statusBar()->showMessage(item->text(0) + " · " + s);
                     if (s == "已准备") progress->setValue(row + 1);
