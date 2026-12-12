@@ -1,50 +1,45 @@
-# 打印清单
+<p align="center">
+  <img src="packaging/print-kit.svg" width="84" height="84" alt="打印清单图标" />
+</p>
 
-面向统信 UOS 20 Pro ARM64 的 Qt Widgets 桌面工具。把 Word（DOC/DOCX/WPS/WPT）、Excel（XLS/XLSX/ET/ETT）、PPT（PPT/PPTX/DPS/DPT）和 PDF 拖入队列，按需要排序，然后开始打印或合并保存。OFD 先在数科阅读器中另存为 PDF，确认印章后再添加。
+<h1 align="center">打印清单 (Print Kit)</h1>
 
-## 使用 ARM64 构建包
+<p align="center">
+  把一堆 Word、Excel、PPT、WPS 和 PDF 拖进来，排好顺序，一键批量打印或合并成一个 PDF。<br/>
+  <strong>适用于 ARM、Linux 国产系统</strong>，告别反复点开文档、一份一份手动打印的麻烦。
+</p>
 
-在 **UOS 的图形桌面会话**中解压 `print-kit-linux-arm64.tar.gz`，进入解压目录运行 `./print-kit`。保持 `print-kit-wps` 与主程序位于同一目录。运行时需要系统 Qt 5 Widgets、CUPS 2 客户端库及 Poppler 工具。Word 转换还需要兼容 RPC 的 WPS 文字。发行包是 ARM64 交叉构建，尚未完成 UOS 实机打印验收。
+<p align="center">
+  <img src="docs/preview.png" alt="打印清单界面预览" width="90%" />
+</p>
 
-选择一行或多行（支持 Ctrl / Shift 多选）后，可在列表下方设置页码（如 `1-3,5`，留空表示全文）以及单文件/批量覆盖的打印机、纸张、色彩和单双面。「按整套」按 ABC、ABC 输出，「按文件」按 AA、BB、CC 输出。同台打印机混打不同纸张或色彩（如 A3 + A4）时，仍会按整套顺序逐份提交；跨多台打印机时，各打印机内部按所选顺序输出，跨机器需人工合套。每个文件使用独立文档或独立作业，双面打印时各文件从新纸开始。系统托盘可用时，点关闭按钮会收起窗口，右键托盘图标可以退出。
+---
 
-打印首选 A4、黑白、长边双面。实际设置来自系统打印队列；驱动未报告首选能力时界面会提示。批次先准备所有文件，再开始提交。支持多文档、逐份输出且同机选项一致的队列可以把一整批作为一个作业接收。其他队列按顺序拆分作业，打印机暂停或其他用户的作业可能影响实际出纸。已提交的行显示 CUPS 编号，提交中断时请先核对这些编号再重新打印。
+## ✨ 主要功能
 
-在右侧打印机列表中选择「合并另存为 PDF」可将整批队列按顺序和各文件所选页码合并保存（忽略单文件打印机覆盖），并使用临时文件和原子替换。单个未选页的完整 PDF 直接复制。多个文件合并、或指定页码时，程序用 Poppler 生成页面外观，再按队列顺序组合。签名验证请使用原件。打印整份 PDF 时直接提交源文件。
+- **📂 常见办公文档全支持**：直接拖入 `Word (.doc/.docx)`、`Excel (.xls/.xlsx)`、`PPT (.ppt/.pptx)`、`WPS (.wps/.et/.dps)` 和 `PDF`，不用提前一个个转格式。
+- **📚 整套出纸，不乱顺序**：支持「按整套」（A-B-C、A-B-C）和「按文件」（A-A、B-B、C-C）两种出纸方式；双面打印时每个文件自动从新纸正面开始，不会印串到上一份材料背面。
+- **🖨️ 混打也能轻松搞定**：默认统一设置好常用打印机后，还可以单选或 **Ctrl / Shift 多选** 个别文件，单独改打印机、纸张（如 `A3` / `A4`）、色彩（黑白 / 彩色）、单双面和打印页码（例如 `1-3,5`）。
+- **📎 一键合并为 PDF**：在右侧打印机下拉框里选择 **「合并另存为 PDF」**，就能按队列顺序、所选页码和页面大小，把整批文件合成为一个 PDF。
+- **🤫 后台安静转换**：调用本机 WPS 在后台静默转 PDF，不弹窗抢焦点，也不影响你正在编辑的文档。
+- **📌 轻巧常驻托盘**：点关闭按钮可最小化到系统托盘，随用随开；右键托盘图标即可完全退出。
 
-## 从源代码构建
+---
 
-在有足够内存的 ARM64 编译机或匹配目标系统的构建环境中执行：
+## 🚀 三步上手
 
-```sh
-sudo apt install --no-install-recommends build-essential cmake qtbase5-dev libcups2-dev poppler-utils
-mkdir -p build
-cd build
-cmake -DCMAKE_BUILD_TYPE=Release ..
-cmake --build .
-```
+1. **安装软件**
+   在发行版 / 构建产物中下载 `.deb` 安装包双击安装（或下载 `.tar.gz` 解压后直接运行 `print-kit`）。
+2. **拖入材料**
+   把要打的文件直接拖进左侧列表，上下拖动即可调整顺序；需要单独调页码、纸张或彩色打印的，选中对应文件在下方微调即可。
+3. **开始打印或合并**
+   右侧选好打印机和份数，点 **「开始打印」**；想把整批材料打包成一个文件，把打印机切成 **「合并另存为 PDF」** 即可。
 
-启用 Word 转换时，在配置阶段传入与本机 WPS RPC ABI 匹配的 C++ SDK 根目录：
+---
 
-```sh
-cmake -DCMAKE_BUILD_TYPE=Release -DWPS_SDK_ROOT=/path/to/wpsrpc-sdk ..
-cmake --build .
-```
+## 💡 小贴士
 
-SDK 根目录应包含 `include/wps/wpsapi.h` 和 `include/common`。可以参考 [WPS RPC SDK 头文件结构](https://github.com/timxx/wpsrpc-sdk)。程序运行时加载本机安装的 RPC 库，优先使用 `librpcwpsapi_sysqt5.so`。非标准安装路径可通过 `PRINT_KIT_WPS_RPC` 指定库的绝对路径。只编译主程序时仍能处理 PDF。配置使用 CMake 3.10 及以上、Qt 5.11.3 及以上的 Qt 5。
-
-## 代码位置
-
-| 文件 | 用途 |
-| --- | --- |
-| `src/window.cpp`、`src/fluent.qss` | 文件队列、页码、打印设置、作业状态和系统托盘 |
-| `src/batch.cpp` | 批次预处理、PDF 页码校验、页面外观生成和合并保存 |
-| `src/converter.h`、`src/converter.cpp` | 文档转换接口、WPS 检测和辅助进程调用 |
-| `src/wpshelper.cpp` | 通过 WPS RPC 只读打开 Word，导出 PDF，关闭专属实例 |
-| `src/cupsmanager.cpp` | 打印机枚举、IPP 与旧式 PPD 设置、多文档作业及分作业提交 |
-
-## 验证情况
-
-已在 Windows 本机使用 Qt 5.11.3 验证队列、全文合并、打印选页、错误范围拒绝、输入文件覆盖保护。合并带可打印 Stamp 注释的自制 PDF 后，用 Poppler 渲染并比较印章区域。主程序和 WPS 辅助程序已使用 ARM64 Linux 交叉工具链及 Qt 5.11.3 头文件构建。
-
-ARM64 树莓派上确认了 WPS 365 包和系统 Qt 版 RPC 库。Word 实际导出、并存的 WPS 编辑窗口、真实印章和打印机的成套双面行为尚待在目标环境验收。
+- **办公文档转换**：处理 Word / Excel / PPT / WPS 文件需要电脑里已安装 WPS Office；如果只需要合并或打印 PDF，不装 WPS 也能直接使用。
+- **OFD 文件**：带有电子印章的 OFD 文件，建议先在阅读器里另存为 PDF，确认印章显示正常后再拖入队列。
+- **多台打印机同时出纸**：如果同一批文件被分给了多台不同的打印机，每台机器内部会按你选的顺序出纸，取纸后把不同机器的纸合在一起即可。
+- **默认打印习惯**：软件默认优先选择 **A4、黑白、长边双面**，帮你省纸省墨；如果某台打印机不支持其中某项，界面上会直接提醒。

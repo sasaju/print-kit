@@ -1,0 +1,38 @@
+version: '1.0'
+name: build-arm64-pipeline
+displayName: 'ARM64 安装包构建流水线'
+
+triggers:
+  trigger: auto
+  push:
+    branches:
+      precise:
+        - main
+        - master
+
+stages:
+  - stage: build
+    displayName: '编译与打包 (ARM64)'
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@gcc
+        name: build_arm64_deb
+        displayName: '编译 ARM64 DEB 与压缩包'
+        gccVersion: '9.4'
+        commands:
+          - sed -i 's/\r$//' packaging/build-gitee-arm64.sh
+          - chmod +x packaging/build-gitee-arm64.sh
+          - bash packaging/build-gitee-arm64.sh 0.1.0
+        artifacts:
+          - name: BUILD_ARTIFACT
+            path:
+              - ./dist
+
+      - step: publish@general_artifacts
+        name: upload_arm64_artifact
+        displayName: '上传 ARM64 构建产物'
+        dependArtifact: BUILD_ARTIFACT
+        artifactRepository: default
+        artifactName: "print-kit-arm64-${GITEE_PIPELINE_BUILD_NUMBER}"
+        dependsOn: build_arm64_deb
