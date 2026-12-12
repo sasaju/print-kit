@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QStringList>
 
+class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QComboBox;
@@ -20,9 +21,15 @@ class Window final : public QMainWindow {
 public:
     Window();
     void addFiles(const QStringList &paths);
+    void switchToPage(int index);
 protected:
     void closeEvent(QCloseEvent *event) override;
 private:
+    QWidget *buildPrintPage();
+    QWidget *buildSettingsPage();
+    QWidget *buildAboutPage();
+    void loadAppSettings();
+    void updateWpsStatus();
     bool isMergePdfMode() const;
     QString defaultPrinter() const;
     QString effectivePrinter(const QTreeWidgetItem *item) const;
@@ -45,6 +52,10 @@ private:
     void requestExit();
     void showWindow();
 
+    QStackedWidget *pages;
+    QPushButton *navPrint, *navSettings, *navAbout;
+
+    // Print page widgets
     QTreeWidget *queue;
     QComboBox *devices, *order, *pdfPaperSize;
     QSpinBox *copies;
@@ -57,6 +68,11 @@ private:
     QProgressBar *progress;
     QSystemTrayIcon *tray;
 
+    // Settings page widgets
+    QComboBox *prefCloseAction, *prefDefaultOrder, *prefPdfPaper;
+    QLineEdit *prefWpsPath;
+    QLabel *prefWpsStatus;
+
     QStringList physicalPrinters;
     QMap<QString, Capabilities> capsCache;
     QMap<QString, QString> capsErrors;
@@ -64,6 +80,8 @@ private:
     QMap<QString, QMap<QString, QString>> printerDefaults;
     QMap<QString, QComboBox *> controls;
     QFutureWatcher<QString> work;
+    QString wpsPkgVersion;
+    bool closeToTray = true;
     bool busy = false, exiting = false;
     int refreshGen = 0;
 };

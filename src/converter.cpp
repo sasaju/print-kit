@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSettings>
 #include <QStandardPaths>
 
 static QString helper() {
@@ -25,7 +26,9 @@ static QStringList libNamesForMode(const QString &mode) {
 }
 
 static QString libraryForMode(const QString &mode) {
-    const QString overridePath = qEnvironmentVariable("PRINT_KIT_WPS_RPC");
+    QString overridePath = qEnvironmentVariable("PRINT_KIT_WPS_RPC");
+    if (overridePath.isEmpty())
+        overridePath = QSettings("print-kit", "print-kit").value("wpsRpcPath").toString().trimmed();
     const QStringList names = libNamesForMode(mode);
     if (!overridePath.isEmpty()) {
         const QFileInfo ov(overridePath);

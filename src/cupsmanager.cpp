@@ -117,32 +117,42 @@ Capabilities capabilities(const QString &name) {
         if (ppd) {
             ppdMarkDefaults(ppd.get());
             cupsMarkOptions(ppd.get(),d.p->num_options,d.p->options);
-            for (auto *p=ppdFirstOption(ppd.get()); p; p=ppdNextOption(ppd.get())) {
-                const QString key=QString::fromLatin1(p->keyword);
-                if (mapped.contains(key) || key=="PageRegion" || key=="Collate" ||
-                    key=="Copies" || p->section==PPD_ORDER_EXIT || p->ui==PPD_UI_PICKMANY) continue;
-                Option o;
-                o.key=key; o.label=QString::fromUtf8(p->text); o.advanced=true;
-                auto marked=ppdFindMarkedChoice(ppd.get(),p->keyword);
-                o.selected=QString::fromLatin1(marked ? marked->choice : p->defchoice);
-                for (int i=0;i<p->num_choices;++i) {
-                    auto &c=p->choices[i];
-                    if (QByteArray(c.choice)=="Custom") continue;
-                    const QString choiceVal=QString::fromLatin1(c.choice);
-                    const QString text=QString::fromUtf8(c.text);
-                    o.choices.append({choiceVal,text.isEmpty() ? display(choiceVal) : text});
-                }
-                if (o.choices.isEmpty()) continue;
-                for (const auto &s : standard) if (key==s.ppd) {
-                    o.label=s.label; o.role=s.role; o.advanced=false;
-                    for (auto &ch : o.choices) {
-                        const QString mappedLabel=display(ch.first);
-                        if (mappedLabel!=ch.first) ch.second=mappedLabel;
+            std::function<void(ppd_group_t *)> collectGroup = [&](ppd_group_t *g) {
+                if (!g) return;
+                if (QString::fromLatin1(g->name).compare("InstallableOptions", Qt::CaseInsensitive) == 0)
+                    return;
+                for (int oi = 0; oi < g->num_options; ++oi) {
+                    auto *p = &g->options[oi];
+                    const QString key = QString::fromLatin1(p->keyword);
+                    if (mapped.contains(key) || key == "PageRegion" || key == "Collate" ||
+                        key == "Copies" || p->section == PPD_ORDER_EXIT || p->ui == PPD_UI_PICKMANY) continue;
+                    Option o;
+                    o.key = key; o.label = QString::fromUtf8(p->text); o.advanced = true;
+                    auto marked = ppdFindMarkedChoice(ppd.get(), p->keyword);
+                    o.selected = QString::fromLatin1(marked ? marked->choice : p->defchoice);
+                    for (int i = 0; i < p->num_choices; ++i) {
+                        auto &c = p->choices[i];
+                        if (QByteArray(c.choice) == "Custom") continue;
+                        const QString choiceVal = QString::fromLatin1(c.choice);
+                        const QString text = QString::fromUtf8(c.text);
+                        o.choices.append({choiceVal, text.isEmpty() ? display(choiceVal) : text});
                     }
-                    choose(o,s.preferred,missing); mapped.insert(key); break;
+                    if (o.choices.isEmpty()) continue;
+                    for (const auto &s : standard) if (key == s.ppd) {
+                        o.label = s.label; o.role = s.role; o.advanced = false;
+                        for (auto &ch : o.choices) {
+                            const QString mappedLabel = display(ch.first);
+                            if (mappedLabel != ch.first) ch.second = mappedLabel;
+                        }
+                        choose(o, s.preferred, missing); mapped.insert(key); break;
+                    }
+                    caps.options << o;
                 }
-                caps.options << o;
-            }
+                for (int si = 0; si < g->num_subgroups; ++si)
+                    collectGroup(&g->subgroups[si]);
+            };
+            for (int gi = 0; gi < ppd->num_groups; ++gi)
+                collectGroup(&ppd->groups[gi]);
         }
     }
     for (const auto &s : standard)
