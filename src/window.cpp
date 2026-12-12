@@ -265,7 +265,7 @@ Window::Window() {
     connect(add, &QPushButton::clicked, this, [this] {
         addFiles(QFileDialog::getOpenFileNames(this,
             "添加文件", {},
-            "办公文档和 PDF (*.doc *.docx *.xls *.xlsx *.ppt *.pptx *.pdf *.DOC *.DOCX *.XLS *.XLSX *.PPT *.PPTX *.PDF);;所有文件 (*)"));
+            "办公文档和 PDF (*.doc *.docx *.wps *.wpt *.xls *.xlsx *.et *.ett *.ppt *.pptx *.dps *.dpt *.pdf *.DOC *.DOCX *.WPS *.WPT *.XLS *.XLSX *.ET *.ETT *.PPT *.PPTX *.DPS *.DPT *.PDF);;所有文件 (*)"));
     });
     connect(remove, &QPushButton::clicked, this, [this] {
         qDeleteAll(queue->selectedItems()); syncSelectionControls(); updateActions();
@@ -440,7 +440,9 @@ QString Window::validateItem(const QTreeWidgetItem *item) const {
 
 void Window::addFiles(const QStringList &paths) {
     if (busy) return;
-    static const QStringList kSupported = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"};
+    static const QStringList kSupported = {
+        "pdf", "doc", "docx", "wps", "wpt", "xls", "xlsx", "et", "ett", "ppt", "pptx", "dps", "dpt"
+    };
     QStringList skipped;
     for (const auto &path : paths) {
         QFileInfo f(path);

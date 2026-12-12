@@ -12,9 +12,9 @@ static QString helper() {
 
 static QString modeForSource(const QString &source) {
     const QString ext = QFileInfo(source).suffix().toLower();
-    if (ext == "doc" || ext == "docx") return "wps";
-    if (ext == "xls" || ext == "xlsx") return "et";
-    if (ext == "ppt" || ext == "pptx") return "wpp";
+    if (ext == "doc" || ext == "docx" || ext == "wps" || ext == "wpt") return "wps";
+    if (ext == "xls" || ext == "xlsx" || ext == "et" || ext == "ett") return "et";
+    if (ext == "ppt" || ext == "pptx" || ext == "dps" || ext == "dpt") return "wpp";
     return {};
 }
 

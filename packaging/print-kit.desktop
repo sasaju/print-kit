@@ -11,6 +11,6 @@ Exec=/usr/bin/print-kit %F
 Icon=print-kit
 Terminal=false
 Categories=Office;Utility;Qt;
-MimeType=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+MimeType=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.wps;application/wps-office.wpt;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/wps-office.et;application/wps-office.ett;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/wps-office.dps;application/wps-office.dpt;
 StartupNotify=true
 StartupWMClass=print-kit

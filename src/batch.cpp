@@ -150,7 +150,7 @@ void runBatch(const Batch &batch, const Status &status) {
             const QString prefix = temp.filePath(QString::number(i));
             const QString ext = info.suffix().toLower();
             const bool isPdf = (ext == "pdf");
-            const bool isPpt = (ext == "ppt" || ext == "pptx");
+            const bool isPpt = (ext == "ppt" || ext == "pptx" || ext == "dps" || ext == "dpt");
             const QString targetPaper = normalizePaperSize(entry.paperSize);
             QString pdf = info.absoluteFilePath();
             if (!isPdf) {
