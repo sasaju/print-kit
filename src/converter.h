@@ -3,10 +3,10 @@
 class IDocumentConverter {
 public:
     virtual ~IDocumentConverter() = default;
-    virtual void toPdf(const QString &source, const QString &pdf) = 0;
+    virtual void toPdf(const QString &source, const QString &pdf, const QString &paperSize = {}) = 0;
 };
 class WpsConverter final : public IDocumentConverter {
 public:
     static QString description();
-    void toPdf(const QString &source, const QString &pdf) override;
+    void toPdf(const QString &source, const QString &pdf, const QString &paperSize = {}) override;
 };

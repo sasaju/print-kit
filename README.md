@@ -1,6 +1,6 @@
 # 打印清单
 
-面向统信 UOS 20 Pro ARM64 的 Qt Widgets 桌面工具。把 DOC、DOCX 和 PDF 拖入队列，按需要排序，然后开始打印或合并保存。OFD 先在数科阅读器中另存为 PDF，确认印章后再添加。
+面向统信 UOS 20 Pro ARM64 的 Qt Widgets 桌面工具。把 Word（DOC/DOCX）、Excel（XLS/XLSX）、PPT（PPT/PPTX）和 PDF 拖入队列，按需要排序，然后开始打印或合并保存。OFD 先在数科阅读器中另存为 PDF，确认印章后再添加。
 
 ## 使用 ARM64 构建包
 

@@ -42,9 +42,13 @@ install(TARGETS print-kit RUNTIME DESTINATION bin)
 
 set(WPS_SDK_ROOT "" CACHE PATH "WPS RPC SDK root containing include/wps/wpsapi.h")
 if(WPS_SDK_ROOT AND UNIX)
-    add_executable(print-kit-wps src/wpshelper.cpp)
-    target_include_directories(print-kit-wps PRIVATE ${WPS_SDK_ROOT}/include
-        ${WPS_SDK_ROOT}/include/common ${WPS_SDK_ROOT}/include/wps)
+    add_executable(print-kit-wps src/wpshelper.cpp src/wps_word.cpp src/wps_excel.cpp src/wps_ppt.cpp)
+    target_include_directories(print-kit-wps PRIVATE
+        ${WPS_SDK_ROOT}/include
+        ${WPS_SDK_ROOT}/include/common
+        ${WPS_SDK_ROOT}/include/wps
+        ${WPS_SDK_ROOT}/include/et
+        ${WPS_SDK_ROOT}/include/wpp)
     target_link_libraries(print-kit-wps PRIVATE Qt5::Widgets)
     install(TARGETS print-kit-wps RUNTIME DESTINATION bin)
 endif()

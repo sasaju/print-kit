@@ -4,6 +4,7 @@
 #include <QTreeWidget>
 #include <QHeaderView>
 #include <QDragEnterEvent>
+#include <QWheelEvent>
 #include <QMimeData>
 #include <QPainter>
 #include <QFormLayout>
@@ -27,14 +28,33 @@
 namespace {
 constexpr const char *kMergePdfPrinter = "__PRINT_KIT_MERGE_PDF__";
 constexpr const char *kMixedSentinel = "__PRINT_KIT_MIXED__";
+constexpr const char *kPdfOrigSentinel = "__PRINT_KIT_ORIG__";
 
 enum ItemRole {
     RolePath = Qt::UserRole,
     RolePrinter = Qt::UserRole + 1,
     RoleMedia = Qt::UserRole + 2,
     RoleColor = Qt::UserRole + 3,
-    RoleSides = Qt::UserRole + 4
+    RoleSides = Qt::UserRole + 4,
+    RolePdfPaper = Qt::UserRole + 5
 };
+
+const QVector<QPair<QString, QString>> kPdfPaperChoices = {
+    {"A4", "A4"},
+    {"A3", "A3"},
+    {"A5", "A5"},
+    {"B4", "B4"},
+    {"B5", "B5"},
+    {"Letter", "Letter"},
+    {"Legal", "Legal"}
+};
+
+QString pdfPaperLabel(const QString &value) {
+    if (value == kPdfOrigSentinel) return "原文档大小";
+    for (const auto &ch : kPdfPaperChoices)
+        if (ch.first == value) return ch.second;
+    return value;
+}
 
 int roleKeyToItemRole(const QString &role) {
     if (role == "media") return RoleMedia;
@@ -54,6 +74,44 @@ QString choiceLabel(const Option &o, const QString &value) {
         if (ch.first == value) return ch.second;
     return {};
 }
+
+// Never change combo/spin values via mouse wheel; let parent scroll area scroll smoothly.
+class NoWheelComboBox final : public QComboBox {
+public:
+    explicit NoWheelComboBox(QWidget *parent = nullptr) : QComboBox(parent) {
+        setFocusPolicy(Qt::StrongFocus);
+    }
+protected:
+    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
+};
+
+class NoWheelSpinBox final : public QSpinBox {
+public:
+    explicit NoWheelSpinBox(QWidget *parent = nullptr) : QSpinBox(parent) {
+        setFocusPolicy(Qt::StrongFocus);
+    }
+protected:
+    void wheelEvent(QWheelEvent *e) override { e->ignore(); }
+};
+
+// Single-line label that elides overflow text without stretching its container, with full tooltip.
+class ElidedLabel final : public QLabel {
+public:
+    explicit ElidedLabel(const QString &text = {}, QWidget *parent = nullptr) : QLabel(text, parent) {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setMinimumWidth(0);
+    }
+    QSize minimumSizeHint() const override {
+        return QSize(0, fontMetrics().height());
+    }
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        const QString elided = fontMetrics().elidedText(text(), Qt::ElideRight, width());
+        p.setPen(palette().color(foregroundRole()));
+        p.drawText(rect(), alignment() | Qt::AlignVCenter, elided);
+    }
+};
 
 class FileQueue final : public QTreeWidget {
 public:
@@ -95,7 +153,7 @@ protected:
         if (!topLevelItemCount()) {
             QPainter p(viewport());
             p.setPen(QColor("#606973"));
-            p.drawText(viewport()->rect(), Qt::AlignCenter, "拖入 Word 或 PDF 文件");
+            p.drawText(viewport()->rect(), Qt::AlignCenter, "拖入 Word、Excel、PPT 或 PDF 文件");
         }
     }
 };
@@ -146,11 +204,13 @@ Window::Window() {
     overrideLayout->setContentsMargins(12, 10, 12, 10);
     overrideLayout->setSpacing(8);
 
-    auto selHeader = new QHBoxLayout;
-    selectionHint = label("未选中文件（支持 Ctrl / Shift 多选批量设置）", "muted");
+    auto selHeader = new QHBoxLayout; selHeader->setSpacing(8);
+    selectionHint = new ElidedLabel("未选中文件（支持 Ctrl / Shift 多选批量设置）");
+    selectionHint->setObjectName("muted");
     resetOverrides = new QPushButton("恢复默认");
     resetOverrides->setObjectName("subtle");
-    selHeader->addWidget(selectionHint); selHeader->addStretch(); selHeader->addWidget(resetOverrides);
+    selHeader->addWidget(selectionHint, 1);
+    selHeader->addWidget(resetOverrides, 0);
     overrideLayout->addLayout(selHeader);
 
     auto pageRow = new QHBoxLayout; pageRow->setSpacing(8);
@@ -160,29 +220,31 @@ Window::Window() {
     overrideLayout->addLayout(pageRow);
 
     overrideRow = new QWidget;
-    auto grid = new QGridLayout(overrideRow);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(8); grid->setVerticalSpacing(4);
-    itemPrinter = new QComboBox;
-    itemMedia = new QComboBox;
-    itemColor = new QComboBox;
-    itemSides = new QComboBox;
-    for (QComboBox *cb : {itemPrinter, itemMedia, itemColor, itemSides}) {
-        cb->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        cb->setMinimumContentsLength(5);
-    }
-    grid->addWidget(label("打印机", "fieldLabel"), 0, 0);
-    grid->addWidget(label("纸张", "fieldLabel"), 0, 1);
-    grid->addWidget(label("色彩", "fieldLabel"), 0, 2);
-    grid->addWidget(label("单双面", "fieldLabel"), 0, 3);
-    grid->addWidget(itemPrinter, 1, 0);
-    grid->addWidget(itemMedia, 1, 1);
-    grid->addWidget(itemColor, 1, 2);
-    grid->addWidget(itemSides, 1, 3);
-    grid->setColumnStretch(0, 2);
-    grid->setColumnStretch(1, 1);
-    grid->setColumnStretch(2, 1);
-    grid->setColumnStretch(3, 1);
+    auto fieldsRow = new QHBoxLayout(overrideRow);
+    fieldsRow->setContentsMargins(0, 0, 0, 0);
+    fieldsRow->setSpacing(8);
+    auto makeField = [&](const QString &titleText, QComboBox *&combo, QLabel **outLabel = nullptr) {
+        auto box = new QWidget;
+        auto v = new QVBoxLayout(box);
+        v->setContentsMargins(0, 0, 0, 0);
+        v->setSpacing(4);
+        auto lbl = label(titleText, "fieldLabel");
+        if (outLabel) *outLabel = lbl;
+        combo = new NoWheelComboBox;
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(5);
+        v->addWidget(lbl);
+        v->addWidget(combo);
+        return box;
+    };
+    itemPrinterCol = makeField("打印机", itemPrinter);
+    auto itemMediaCol = makeField("纸张", itemMedia, &itemMediaLabel);
+    itemColorCol = makeField("色彩", itemColor);
+    itemSidesCol = makeField("单双面", itemSides);
+    fieldsRow->addWidget(itemPrinterCol, 2);
+    fieldsRow->addWidget(itemMediaCol, 1);
+    fieldsRow->addWidget(itemColorCol, 1);
+    fieldsRow->addWidget(itemSidesCol, 1);
     overrideLayout->addWidget(overrideRow);
     list->addWidget(overrideBox);
 
@@ -202,7 +264,8 @@ Window::Window() {
     connect(queue, &QTreeWidget::itemSelectionChanged, this, [this] { syncSelectionControls(); updateActions(); });
     connect(add, &QPushButton::clicked, this, [this] {
         addFiles(QFileDialog::getOpenFileNames(this,
-            "添加文件", {}, "Word 和 PDF (*.doc *.docx *.pdf *.DOC *.DOCX *.PDF);;所有文件 (*)"));
+            "添加文件", {},
+            "办公文档和 PDF (*.doc *.docx *.xls *.xlsx *.ppt *.pptx *.pdf *.DOC *.DOCX *.XLS *.XLSX *.PPT *.PPTX *.PDF);;所有文件 (*)"));
     });
     connect(remove, &QPushButton::clicked, this, [this] {
         qDeleteAll(queue->selectedItems()); syncSelectionControls(); updateActions();
@@ -219,18 +282,28 @@ Window::Window() {
     scroll->setObjectName("settingsScroll");
     settings = new QWidget; settings->setObjectName("settingsPanel"); scroll->setWidget(settings); panel->addWidget(scroll, 1);
     auto controlsLayout = new QVBoxLayout(settings); controlsLayout->setContentsMargins(1, 4, 3, 5); controlsLayout->setSpacing(8);
-    auto printerRow = new QHBoxLayout; devices = new QComboBox; refresh = new QPushButton("刷新");
+    auto printerRow = new QHBoxLayout; devices = new NoWheelComboBox; refresh = new QPushButton("刷新");
     devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     devices->setMinimumContentsLength(10);
     printerRow->addWidget(devices, 1); printerRow->addWidget(refresh);
     controlsLayout->addWidget(new QLabel("默认打印机")); controlsLayout->addLayout(printerRow);
 
+    pdfOptionsBox = new QWidget;
+    auto pdfForm = new QFormLayout(pdfOptionsBox);
+    pdfForm->setContentsMargins(0, 2, 0, 0);
+    pdfPaperSize = new NoWheelComboBox;
+    pdfPaperSize->addItem("原文档大小", "");
+    for (const auto &ch : kPdfPaperChoices) pdfPaperSize->addItem(ch.second, ch.first);
+    pdfForm->addRow("页面大小", pdfPaperSize);
+    controlsLayout->addWidget(pdfOptionsBox);
+    pdfOptionsBox->hide();
+
     printControlsBox = new QWidget;
     auto printBoxLayout = new QVBoxLayout(printControlsBox);
     printBoxLayout->setContentsMargins(0, 2, 0, 0); printBoxLayout->setSpacing(8);
     auto base = new QFormLayout; base->setContentsMargins(0, 0, 0, 0); printBoxLayout->addLayout(base);
-    copies = new QSpinBox; copies->setRange(1, 999); base->addRow("份数", copies);
-    order = new QComboBox; order->addItems({"按整套", "按文件"}); base->addRow("打印顺序", order);
+    copies = new NoWheelSpinBox; copies->setRange(1, 999); base->addRow("份数", copies);
+    order = new NoWheelComboBox; order->addItems({"按整套", "按文件"}); base->addRow("打印顺序", order);
     optionBox = new QWidget; new QFormLayout(optionBox); optionBox->layout()->setContentsMargins(0, 0, 0, 0);
     printBoxLayout->addWidget(optionBox);
     advanced = new QPushButton("驱动高级选项"); advanced->setCheckable(true);
@@ -248,6 +321,9 @@ Window::Window() {
     connect(actionButton, &QPushButton::clicked, this, [this] { start(); });
     connect(refresh, &QPushButton::clicked, this, [this] { refreshPrinters(); });
     connect(devices, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { loadDefaultPrinterOptions(); });
+    connect(pdfPaperSize, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
+        refreshQueueSummaries(); updateActions();
+    });
     connect(copies, QOverload<int>::of(&QSpinBox::valueChanged), this, [this] { updateActions(); });
     connect(order, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { updateActions(); });
 
@@ -307,6 +383,13 @@ QString Window::effectivePrinter(const QTreeWidgetItem *item) const {
     return overridePrinter.isEmpty() ? defaultPrinter() : overridePrinter;
 }
 
+QString Window::effectivePdfPaper(const QTreeWidgetItem *item) const {
+    const QString ov = item->data(0, RolePdfPaper).toString();
+    if (ov == kPdfOrigSentinel) return {};
+    if (!ov.isEmpty()) return ov;
+    return pdfPaperSize->currentData().toString();
+}
+
 QMap<QString, QString> Window::defaultOptionsFor(const QString &printerName) const {
     QMap<QString, QString> result;
     if (!capsCache.contains(printerName)) return result;
@@ -357,11 +440,12 @@ QString Window::validateItem(const QTreeWidgetItem *item) const {
 
 void Window::addFiles(const QStringList &paths) {
     if (busy) return;
+    static const QStringList kSupported = {"pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"};
     QStringList skipped;
     for (const auto &path : paths) {
         QFileInfo f(path);
         const QString ext = f.suffix().toLower();
-        if (!f.isFile() || !QStringList({"pdf", "doc", "docx"}).contains(ext)) {
+        if (!f.isFile() || !kSupported.contains(ext)) {
             skipped << (ext == "ofd" ? f.fileName() + "：请先在数科 OFD 中另存为 PDF，确认印章后再添加。" :
                                        f.fileName() + "：不支持此文件");
             continue;
@@ -402,7 +486,6 @@ void Window::refreshPrinters() {
         devices->setCurrentIndex(selected);
         devices->blockSignals(false);
         refresh->setEnabled(true); devices->setEnabled(true);
-        // Ensure capabilities for any per-file assigned physical printers as well.
         for (int i = 0; i < queue->topLevelItemCount(); ++i) {
             const QString p = queue->topLevelItem(i)->data(0, RolePrinter).toString();
             if (!p.isEmpty() && physicalPrinters.contains(p)) ensureCapabilities(p);
@@ -442,7 +525,9 @@ void Window::rebuildOptionControls(const QString &printerName) {
     const Capabilities &caps = capsCache.value(printerName);
     const auto saved = defaultOptionsFor(printerName);
     for (const auto &o : caps.options) {
-        auto combo = new QComboBox;
+        auto combo = new NoWheelComboBox;
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(6);
         for (const auto &v : o.choices) combo->addItem(v.second, v.first);
         const QString selectedVal = saved.value(o.key, o.selected);
         combo->setCurrentIndex(qMax(0, combo->findData(selectedVal)));
@@ -467,7 +552,14 @@ void Window::loadDefaultPrinterOptions() {
     advanced->hide();
     const bool mergeMode = isMergePdfMode();
     printControlsBox->setVisible(!mergeMode);
-    overrideRow->setVisible(!mergeMode);
+    pdfOptionsBox->setVisible(mergeMode);
+
+    // In Merge PDF mode, keep per-file page size visible and collapse physical-printer-only columns.
+    itemPrinterCol->setVisible(!mergeMode);
+    itemColorCol->setVisible(!mergeMode);
+    itemSidesCol->setVisible(!mergeMode);
+    itemMediaLabel->setText(mergeMode ? "页面大小" : "纸张");
+
     if (!mergeMode) {
         const QString name = defaultPrinter();
         if (!name.isEmpty()) {
@@ -486,9 +578,17 @@ void Window::updateItemSummary(QTreeWidgetItem *item) {
     item->setToolTip(1, r.isEmpty() ? "全部页面" : ("打印页码：" + r));
 
     if (isMergePdfMode()) {
-        item->setText(2, "合并为 PDF");
-        item->setToolTip(2, "当前已选择「合并另存为 PDF」，将按所选页码合并");
-        item->setForeground(2, QColor("#737a82"));
+        const QString pdfOv = item->data(0, RolePdfPaper).toString();
+        if (pdfOv.isEmpty()) {
+            item->setText(2, "默认");
+            item->setToolTip(2, "页面大小跟随右侧默认设置");
+            item->setForeground(2, QColor("#737a82"));
+        } else {
+            const QString lbl = pdfPaperLabel(pdfOv);
+            item->setText(2, lbl);
+            item->setToolTip(2, "单文件页面大小：" + lbl);
+            item->setForeground(2, QColor("#005fb8"));
+        }
         return;
     }
 
@@ -535,14 +635,23 @@ void Window::syncSelectionControls() {
     const bool mergeMode = isMergePdfMode();
 
     if (selCount == 0) {
-        selectionHint->setText("未选中文件（支持 Ctrl / Shift 多选批量设置）");
+        const QString hint = "未选中文件（支持 Ctrl / Shift 多选批量设置）";
+        selectionHint->setText(hint);
+        selectionHint->setToolTip(hint);
     } else if (selCount == 1) {
-        selectionHint->setText("已选 1 个文件：" + selected.first()->text(0));
+        const QString fullName = selected.first()->text(0);
+        const QString fullPath = selected.first()->data(0, RolePath).toString();
+        selectionHint->setText("已选 1 个文件：" + fullName);
+        selectionHint->setToolTip(fullPath.isEmpty() ? fullName : fullPath);
     } else {
-        selectionHint->setText(QString("批量设置（已选 %1 个文件）").arg(selCount));
+        const QString hint = QString("批量设置（已选 %1 个文件）").arg(selCount);
+        QStringList names;
+        for (int i = 0; i < qMin(selCount, 12); ++i) names << selected[i]->text(0);
+        if (selCount > 12) names << QString("… 共 %1 个文件").arg(selCount);
+        selectionHint->setText(hint);
+        selectionHint->setToolTip(names.join("\n"));
     }
 
-    // Page range input: single-file only
     range->setEnabled(!busy && selCount == 1);
     if (selCount == 1) {
         range->setPlaceholderText("全部页，或输入 1-3,5");
@@ -556,6 +665,7 @@ void Window::syncSelectionControls() {
     bool anyOverride = false;
     for (auto *item : selected) {
         if (!item->data(1, Qt::UserRole).toString().trimmed().isEmpty() ||
+            (mergeMode && !item->data(0, RolePdfPaper).toString().isEmpty()) ||
             (!mergeMode && (!item->data(0, RolePrinter).toString().isEmpty() ||
                             !item->data(0, RoleMedia).toString().isEmpty() ||
                             !item->data(0, RoleColor).toString().isEmpty() ||
@@ -566,7 +676,29 @@ void Window::syncSelectionControls() {
     }
     resetOverrides->setEnabled(!busy && selCount > 0 && anyOverride);
 
-    if (mergeMode) return;
+    if (mergeMode) {
+        itemMedia->blockSignals(true);
+        itemMedia->clear();
+        if (selCount == 0) {
+            itemMedia->addItem("跟随默认", "");
+            itemMedia->setEnabled(false);
+        } else {
+            QSet<QString> distinctVals;
+            for (auto *it : selected) distinctVals.insert(it->data(0, RolePdfPaper).toString());
+            if (distinctVals.size() > 1)
+                itemMedia->addItem("（多项不同）", kMixedSentinel);
+            itemMedia->addItem("跟随默认", "");
+            itemMedia->addItem("原文档大小", kPdfOrigSentinel);
+            for (const auto &ch : kPdfPaperChoices) itemMedia->addItem(ch.second, ch.first);
+            if (distinctVals.size() == 1)
+                itemMedia->setCurrentIndex(qMax(0, itemMedia->findData(*distinctVals.cbegin())));
+            else
+                itemMedia->setCurrentIndex(0);
+            itemMedia->setEnabled(!busy);
+        }
+        itemMedia->blockSignals(false);
+        return;
+    }
 
     // Populate per-file printer selector
     itemPrinter->blockSignals(true);
@@ -672,7 +804,6 @@ void Window::applySelectionPrinter() {
     for (auto *item : selected) {
         const QString prevEff = effectivePrinter(item);
         item->setData(0, RolePrinter, chosen);
-        // If target printer capabilities are cached, map matching display labels or clear unsupported overrides.
         if (capsCache.contains(effTarget)) {
             const Capabilities &newCaps = capsCache.value(effTarget);
             const bool hadOldCaps = capsCache.contains(prevEff);
@@ -682,7 +813,7 @@ void Window::applySelectionPrinter() {
                 if (ov.isEmpty()) continue;
                 const Option *newOpt = findOptionByRole(newCaps, role);
                 if (!newOpt) { item->setData(0, rKey, QString()); continue; }
-                if (!choiceLabel(*newOpt, ov).isEmpty()) continue; // exact value still valid
+                if (!choiceLabel(*newOpt, ov).isEmpty()) continue;
                 QString remapped;
                 if (hadOldCaps) {
                     if (const Option *oldOpt = findOptionByRole(capsCache.value(prevEff), role)) {
@@ -709,7 +840,7 @@ void Window::applySelectionPrinter() {
 void Window::applySelectionRoleOverride(const QString &role, QComboBox *combo) {
     const QString chosen = combo->currentData().toString();
     if (chosen == kMixedSentinel) return;
-    const int rKey = roleKeyToItemRole(role);
+    const int rKey = (isMergePdfMode() && role == "media") ? RolePdfPaper : roleKeyToItemRole(role);
     for (auto *item : queue->selectedItems()) {
         item->setData(0, rKey, chosen);
         updateItemSummary(item);
@@ -721,7 +852,9 @@ void Window::applySelectionRoleOverride(const QString &role, QComboBox *combo) {
 void Window::resetSelectionOverrides() {
     for (auto *item : queue->selectedItems()) {
         item->setData(1, Qt::UserRole, QString());
-        if (!isMergePdfMode()) {
+        if (isMergePdfMode()) {
+            item->setData(0, RolePdfPaper, QString());
+        } else {
             item->setData(0, RolePrinter, QString());
             item->setData(0, RoleMedia, QString());
             item->setData(0, RoleColor, QString());
@@ -743,15 +876,15 @@ void Window::updateActions() {
     queue->setDragEnabled(!busy);
     queue->setAcceptDrops(!busy);
     settings->setEnabled(!busy);
-    overrideRow->setEnabled(!busy && !mergeMode);
+    overrideRow->setEnabled(!busy);
 
     if (mergeMode) {
         actionButton->setText("合并另存为 PDF");
         actionButton->setEnabled(!busy && n > 0);
         if (physicalPrinters.isEmpty())
-            notice->setText("未找到物理打印机。当前已选「合并另存为 PDF」，将按队列顺序与所选页码合并保存。");
+            notice->setText("未找到物理打印机。当前已选「合并另存为 PDF」，可选择页面大小并按所选页码合并保存。");
         else
-            notice->setText("将按队列顺序与所选页码合并保存为单个 PDF（单文件打印机设置将被忽略）。");
+            notice->setText("将按队列顺序、所选页码及页面大小合并保存为单个 PDF（单文件打印机设置将被忽略）。");
         return;
     }
 
@@ -777,7 +910,6 @@ void Window::updateActions() {
         if (capsErrors.contains(p) && firstError.isEmpty()) firstError = p + "：" + capsErrors.value(p);
     }
 
-    // Detect multi-printer or intra-printer mixed options for clear status notice.
     QStringList queuePrinters;
     QMap<QString, QVector<QMap<QString, QString>>> optsByPrinter;
     for (int i = 0; i < n; ++i) {
@@ -821,9 +953,19 @@ void Window::start() {
         Entry e;
         e.path = item->data(0, RolePath).toString();
         e.range = item->data(1, Qt::UserRole).toString();
-        if (!saving) {
+        if (saving) {
+            e.paperSize = effectivePdfPaper(item);
+        } else {
             e.printer = effectivePrinter(item);
             e.options = resolvedOptionsFor(item);
+            if (capsCache.contains(e.printer)) {
+                if (const Option *mediaOpt = findOptionByRole(capsCache.value(e.printer), "media")) {
+                    const QString rawMedia = e.options.value(mediaOpt->key);
+                    e.paperSize = normalizePaperSize(rawMedia);
+                    if (e.paperSize.isEmpty())
+                        e.paperSize = normalizePaperSize(choiceLabel(*mediaOpt, rawMedia));
+                }
+            }
         }
         b.files.append(e);
     }

@@ -26,6 +26,7 @@ private:
     bool isMergePdfMode() const;
     QString defaultPrinter() const;
     QString effectivePrinter(const QTreeWidgetItem *item) const;
+    QString effectivePdfPaper(const QTreeWidgetItem *item) const;
     QMap<QString, QString> defaultOptionsFor(const QString &printerName) const;
     QMap<QString, QString> resolvedOptionsFor(const QTreeWidgetItem *item) const;
     QString validateItem(const QTreeWidgetItem *item) const;
@@ -45,11 +46,12 @@ private:
     void showWindow();
 
     QTreeWidget *queue;
-    QComboBox *devices, *order;
+    QComboBox *devices, *order, *pdfPaperSize;
     QSpinBox *copies;
-    QWidget *settings, *printControlsBox, *optionBox, *advancedBox, *overrideRow;
+    QWidget *settings, *printControlsBox, *pdfOptionsBox, *optionBox, *advancedBox, *overrideRow;
+    QWidget *itemPrinterCol, *itemColorCol, *itemSidesCol;
     QPushButton *add, *remove, *clear, *actionButton, *refresh, *advanced, *resetOverrides;
-    QLabel *notice, *count, *rpcState, *selectionHint;
+    QLabel *notice, *count, *rpcState, *selectionHint, *itemMediaLabel;
     QLineEdit *range;
     QComboBox *itemPrinter, *itemMedia, *itemColor, *itemSides;
     QProgressBar *progress;

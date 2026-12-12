@@ -11,8 +11,33 @@
 #include <unistd.h>
 #endif
 
+QString normalizePaperSize(const QString &value) {
+    const QString v = value.trimmed().toLower();
+    if (v.isEmpty()) return {};
+    if (v == "a3" || v.contains("iso_a3") || v.contains("_a3_")) return "A3";
+    if (v == "a4" || v.contains("iso_a4") || v.contains("_a4_")) return "A4";
+    if (v == "a5" || v.contains("iso_a5") || v.contains("_a5_")) return "A5";
+    if (v == "b4" || v.contains("iso_b4") || v.contains("jis_b4")) return "B4";
+    if (v == "b5" || v.contains("iso_b5") || v.contains("jis_b5")) return "B5";
+    if (v == "letter" || v.contains("na_letter")) return "Letter";
+    if (v == "legal" || v.contains("na_legal")) return "Legal";
+    return {};
+}
+
+static bool paperDimensionsPt(const QString &paperSize, int &w, int &h) {
+    const QString norm = normalizePaperSize(paperSize);
+    if (norm == "A3") { w = 842; h = 1191; return true; }
+    if (norm == "A4") { w = 595; h = 842; return true; }
+    if (norm == "A5") { w = 420; h = 595; return true; }
+    if (norm == "B4") { w = 709; h = 1001; return true; }
+    if (norm == "B5") { w = 499; h = 709; return true; }
+    if (norm == "Letter") { w = 612; h = 792; return true; }
+    if (norm == "Legal") { w = 612; h = 1008; return true; }
+    return false;
+}
+
 QByteArray runTool(const QString &program, const QStringList &args, int timeout,
-                   const QMap<QString,QString> &extraEnv) {
+                   const QMap<QString, QString> &extraEnv) {
     QProcess proc;
     const bool isWpsHelper = program.endsWith("/print-kit-wps") || program.endsWith("\\print-kit-wps");
     if (!isWpsHelper || !extraEnv.isEmpty()) {
@@ -48,15 +73,24 @@ QByteArray runTool(const QString &program, const QStringList &args, int timeout,
     return proc.readAllStandardOutput();
 }
 
-static int pageCount(const QString &path) {
+struct PdfInfo {
+    int pages = 0;
+    bool landscape = false;
+};
+
+static PdfInfo inspectPdf(const QString &path) {
     const auto output = QString::fromLatin1(runTool("pdfinfo", {path}));
-    const auto match = QRegularExpression("(?m)^Pages:[ \\t]+(\\d+)").match(output);
-    const int n = match.captured(1).toInt();
-    if (n < 1) throw Failure("无法读取 PDF 页数");
-    return n;
+    const auto pagesMatch = QRegularExpression("(?m)^Pages:[ \\t]+(\\d+)").match(output);
+    PdfInfo info;
+    info.pages = pagesMatch.captured(1).toInt();
+    if (info.pages < 1) throw Failure("无法读取 PDF 页数");
+    const auto sizeMatch = QRegularExpression("(?m)^Page size:[ \\t]+([\\d.]+)[ \\t]*x[ \\t]*([\\d.]+)").match(output);
+    if (sizeMatch.hasMatch())
+        info.landscape = sizeMatch.captured(1).toDouble() > sizeMatch.captured(2).toDouble();
+    return info;
 }
 
-using Span = QPair<int,int>;
+using Span = QPair<int, int>;
 static QVector<Span> ranges(const QString &input, int count) {
     if (input.trimmed().isEmpty()) return {{1, count}};
     QVector<Span> spans;
@@ -104,7 +138,7 @@ void runBatch(const Batch &batch, const Status &status) {
     if (!temp.isValid()) throw Failure("无法创建私有临时目录");
     const bool saving = !batch.destination.isEmpty();
     QStringList prepared;
-    QMap<QString,QString> converted;
+    QMap<QString, QString> converted;
     WpsConverter converter;
     qint64 expected = 0;
     for (int i = 0; i < batch.files.size(); ++i) {
@@ -114,28 +148,48 @@ void runBatch(const Batch &batch, const Status &status) {
             if (!info.isFile() || !info.isReadable()) throw Failure("文件无法读取");
             if (saving && QFileInfo(batch.destination) == info) throw Failure("保存位置与输入文件相同");
             const QString prefix = temp.filePath(QString::number(i));
+            const QString ext = info.suffix().toLower();
+            const bool isPdf = (ext == "pdf");
+            const bool isPpt = (ext == "ppt" || ext == "pptx");
+            const QString targetPaper = normalizePaperSize(entry.paperSize);
             QString pdf = info.absoluteFilePath();
-            if (info.suffix().compare("pdf", Qt::CaseInsensitive)) {
+            if (!isPdf) {
                 status(i, "正在转换");
-                if (!converted.contains(info.canonicalFilePath())) {
-                    const QString output = prefix + "-word.pdf";
-                    converter.toPdf(pdf, output);
-                    converted.insert(info.canonicalFilePath(), output);
+                // Word and Excel paginate natively via WPS PageSetup; PPT scales cleanly via pdftocairo.
+                const QString wpsPaper = isPpt ? QString() : targetPaper;
+                const QString cacheKey = info.canonicalFilePath() + "|" + wpsPaper;
+                if (!converted.contains(cacheKey)) {
+                    const QString output = prefix + "-office.pdf";
+                    converter.toPdf(pdf, output, wpsPaper);
+                    converted.insert(cacheKey, output);
                 }
-                pdf = converted.value(info.canonicalFilePath());
+                pdf = converted.value(cacheKey);
             }
             status(i, "正在准备");
-            const int count = pageCount(pdf);
-            const auto spans = ranges(entry.range, count);
+            const PdfInfo pdfInfo = inspectPdf(pdf);
+            const auto spans = ranges(entry.range, pdfInfo.pages);
             for (const auto &span : spans) expected += (span.second - span.first + 1);
             const bool hasRange = !entry.range.trimmed().isEmpty();
-            if ((saving && (batch.files.size() > 1 || hasRange)) || (!saving && hasRange)) {
+            int paperW = 0, paperH = 0;
+            const bool hasPaperDims = paperDimensionsPt(targetPaper, paperW, paperH);
+            const bool needRescale = hasPaperDims && (isPpt || (saving && isPdf));
+            if (needRescale && pdfInfo.landscape) std::swap(paperW, paperH);
+
+            if ((saving && (batch.files.size() > 1 || hasRange || needRescale)) ||
+                (!saving && (hasRange || needRescale))) {
                 QStringList parts;
                 for (auto span : spans) {
                     const QString part = prefix + "-" + QString::number(span.first) + ".pdf";
-                    // Generate a printable appearance, including printable stamp annotations.
-                    runTool("pdftocairo", {"-pdf", "-origpagesizes", "-f", QString::number(span.first),
-                                          "-l", QString::number(span.second), pdf, part});
+                    QStringList cairoArgs = {"-pdf"};
+                    if (needRescale) {
+                        cairoArgs << "-paperw" << QString::number(paperW)
+                                  << "-paperh" << QString::number(paperH) << "-expand";
+                    } else {
+                        cairoArgs << "-origpagesizes";
+                    }
+                    cairoArgs << "-f" << QString::number(span.first)
+                              << "-l" << QString::number(span.second) << pdf << part;
+                    runTool("pdftocairo", cairoArgs);
                     parts << part;
                 }
                 pdf = join(parts, prefix + "-pages.pdf");
@@ -152,7 +206,7 @@ void runBatch(const Batch &batch, const Status &status) {
         return;
     }
     const QString merged = join(prepared, temp.filePath("merged.pdf"));
-    if (pageCount(merged) != expected) throw Failure("合并结果页数不符");
+    if (inspectPdf(merged).pages != expected) throw Failure("合并结果页数不符");
     savePdf(merged, batch.destination);
     for (int i = 0; i < prepared.size(); ++i) status(i, "已保存");
 }
