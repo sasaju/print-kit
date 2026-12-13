@@ -3,12 +3,7 @@ name: build-arm64-pipeline
 displayName: 'ARM64 安装包构建流水线'
 
 triggers:
-  trigger: auto
-  push:
-    branches:
-      precise:
-        - main
-        - master
+  trigger: manual
 
 stages:
   - stage: build

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.1.0}"
+DEFAULT_VERSION="$(tr -d '[:space:]' < /src/VERSION 2>/dev/null || echo 0.1.0)"
+VERSION="${1:-${DEFAULT_VERSION}}"
 PKG_NAME="print-kit"
 ARCH="$(dpkg --print-architecture)"
 OUT_DIR="/out"
@@ -15,7 +16,7 @@ echo "==> Building ${PKG_NAME} ${VERSION} (${ARCH}) on $(grep PRETTY_NAME /etc/o
 rm -rf "${BUILD_DIR}" "${STAGE_DIR}" "${SHLIB_DIR}" "${TAR_STAGE}"
 mkdir -p "${BUILD_DIR}" "${OUT_DIR}" "${TAR_STAGE}"
 
-CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr)
+CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DPRINT_KIT_VERSION_OVERRIDE="${VERSION}")
 if [ -f "/src/.wpsrpc-sdk/include/wps/wpsapi.h" ]; then
   echo "==> WPS RPC SDK found, enabling print-kit-wps helper"
   CMAKE_ARGS+=(-DWPS_SDK_ROOT=/src/.wpsrpc-sdk)

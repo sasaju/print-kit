@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.1.0}"
-PKG_NAME="print-kit"
 ROOT_DIR="$(pwd)"
+DEFAULT_VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION" 2>/dev/null || echo 0.1.0)"
+VERSION="${1:-${DEFAULT_VERSION}}"
+PKG_NAME="print-kit"
 OUT_DIR="${ROOT_DIR}/dist"
 BUILD_DIR="/tmp/print-kit-build"
 STAGE_DIR="/tmp/print-kit-stage"
@@ -24,7 +25,7 @@ if [ ! -f "${SDK_DIR}/include/wps/wpsapi.h" ]; then
     || echo "==> Warning: failed to clone wpsrpc-sdk, building without print-kit-wps"
 fi
 
-CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr)
+CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DPRINT_KIT_VERSION_OVERRIDE="${VERSION}")
 if [ -f "${SDK_DIR}/include/wps/wpsapi.h" ]; then
   CMAKE_ARGS+=(-DWPS_SDK_ROOT="${SDK_DIR}")
 fi

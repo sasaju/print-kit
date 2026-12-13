@@ -1,6 +1,5 @@
 FROM debian:10-slim AS builder
 
-ARG VERSION=0.1.0
 ENV DEBIAN_FRONTEND=noninteractive
 ENV QT_SELECT=qt5
 
@@ -20,6 +19,7 @@ RUN printf 'deb http://archive.debian.org/debian buster main\ndeb http://archive
 WORKDIR /src
 COPY . /src
 
+ARG VERSION=0.1.0
 RUN sed -i 's/\r$//' /src/packaging/build-deb.sh \
     && chmod +x /src/packaging/build-deb.sh \
     && /src/packaging/build-deb.sh "${VERSION}"

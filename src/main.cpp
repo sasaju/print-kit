@@ -4,6 +4,10 @@
 #include <QFile>
 #include <QIcon>
 
+#ifndef PRINT_KIT_VERSION
+#define PRINT_KIT_VERSION "0.1.0"
+#endif
+
 int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
@@ -11,7 +15,7 @@ int main(int argc, char **argv) {
     app.setOrganizationName("print-kit");
     app.setApplicationName("print-kit");
     app.setApplicationDisplayName("打印清单");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(PRINT_KIT_VERSION);
 #ifdef Q_OS_LINUX
     app.setDesktopFileName("print-kit");
 #endif

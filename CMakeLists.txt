@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.10)
-project(print_kit VERSION 0.1.0 LANGUAGES CXX)
+
+set(PRINT_KIT_VERSION_OVERRIDE "" CACHE STRING "Override package version (defaults to VERSION file)")
+if(PRINT_KIT_VERSION_OVERRIDE)
+    set(PRINT_KIT_VERSION "${PRINT_KIT_VERSION_OVERRIDE}")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" PRINT_KIT_VERSION_RAW)
+    string(STRIP "${PRINT_KIT_VERSION_RAW}" PRINT_KIT_VERSION)
+else()
+    set(PRINT_KIT_VERSION "0.1.0")
+endif()
+
+project(print_kit VERSION ${PRINT_KIT_VERSION} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -52,6 +63,7 @@ add_executable(print-kit WIN32
     ${RESOURCE_FILES}
 )
 target_include_directories(print-kit PRIVATE src)
+target_compile_definitions(print-kit PRIVATE PRINT_KIT_VERSION="${PROJECT_VERSION}")
 target_link_libraries(print-kit PRIVATE Qt5::Widgets Qt5::Concurrent Qt5::Network)
 if(PRINT_KIT_HAS_CUPS)
     target_compile_definitions(print-kit PRIVATE PRINT_KIT_USE_CUPS)
