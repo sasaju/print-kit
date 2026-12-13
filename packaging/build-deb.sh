@@ -57,6 +57,7 @@ mkdir -p \
   "${STAGE_DIR}/DEBIAN" \
   "${STAGE_DIR}/usr/bin" \
   "${STAGE_DIR}/usr/share/applications" \
+  "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions" \
   "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/48x48/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/128x128/apps" \
@@ -71,6 +72,8 @@ fi
 
 install -m 0644 /src/packaging/print-kit.desktop "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 /src/packaging/print-kit-uos-menu.desktop "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 install -m 0644 /src/packaging/print-kit.svg "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
 
 for size in 48 128 256; do
@@ -91,8 +94,7 @@ Installed-Size: ${INSTALLED_SIZE}
 Depends: ${DEPS}, poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Description: 打印清单 - 批量文档打印与 PDF 合并工具
- 面向统信 UOS 20 Pro 的 Qt Widgets 桌面工具，支持将 Word 与 PDF
- 拖入队列，按整套或按文件顺序通过 CUPS 批量打印，或合并另存为 PDF。
+ 适用于 ARM、Linux 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、PPT、WPS 与 PDF。
 EOF
 
 cat > "${STAGE_DIR}/DEBIAN/postinst" <<'EOF'

@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Print Kit
+Name[zh_CN]=打印清单
+Icon=print-kit
+Actions=QuickPrint;AddToList;
+X-DFM-MenuTypes=SingleFile;MultiFiles;MultiFileDirs;
+X-DDE-FileManager-MenuTypes=SingleFile;MultiFiles;MultiFileDirs;
+X-DFM-SupportSchemes=file;
+MimeType=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.wps;application/wps-office.wpt;application/vnd.ms-works;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/wps-office.et;application/wps-office.ett;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/wps-office.dps;application/wps-office.dpt;
+
+[Desktop Action QuickPrint]
+Name=Quick Print
+Name[zh_CN]=快速打印
+Icon=print-kit
+Exec=/usr/bin/print-kit --quick-print %F
+
+[Desktop Action AddToList]
+Name=Add to Print Kit
+Name[zh_CN]=添加到打印清单
+Icon=print-kit
+Exec=/usr/bin/print-kit --add %F

@@ -1,5 +1,6 @@
 #include "ui/window.h"
 #include "ui/aboutpage.h"
+#include "ui/quickprintdialog.h"
 #include "ui/settingspage.h"
 #include "ui/widgets.h"
 #include "core/converter.h"
@@ -79,7 +80,7 @@ void loadAsync(QObject *owner, Fn fn, Done done) {
 }
 } // namespace
 
-Window::Window() {
+Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
     setWindowTitle("打印清单");
     setWindowIcon(QIcon(":/icons/app-icon.png"));
     resize(1100, 710);
@@ -170,7 +171,9 @@ Window::Window() {
     });
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
         qApp->setQuitOnLastWindowClosed(false);
-        tray->show();
+        if (!standaloneQuickMode) tray->show();
+    } else if (standaloneQuickMode) {
+        qApp->setQuitOnLastWindowClosed(false);
     }
     connect(&work, &QFutureWatcher<QString>::finished, this, [this] {
         busy = false; progress->hide(); syncSelectionControls(); updateActions();
@@ -287,9 +290,7 @@ QWidget *Window::buildPrintPage() {
     connect(resetOverrides, &QPushButton::clicked, this, [this] { resetSelectionOverrides(); });
     connect(queue, &QTreeWidget::itemSelectionChanged, this, [this] { syncSelectionControls(); updateActions(); });
     connect(add, &QPushButton::clicked, this, [this] {
-        addFiles(QFileDialog::getOpenFileNames(this,
-            "添加文件", {},
-            "支持的文件 (*.doc *.docx *.wps *.wpt *.xls *.xlsx *.et *.ett *.ppt *.pptx *.dps *.dpt *.pdf *.DOC *.DOCX *.WPS *.WPT *.XLS *.XLSX *.ET *.ETT *.PPT *.PPTX *.DPS *.DPT *.PDF);;所有文件 (*)"));
+        addFiles(QFileDialog::getOpenFileNames(this, "添加文件", {}, ui::supportedFileFilter()));
     });
     connect(remove, &QPushButton::clicked, this, [this] {
         qDeleteAll(queue->selectedItems()); syncSelectionControls(); updateActions();
@@ -437,10 +438,11 @@ QString Window::validateItem(const QTreeWidgetItem *item) const {
 }
 
 void Window::addFiles(const QStringList &paths) {
-    if (busy) return;
-    static const QStringList kSupported = {
-        "pdf", "doc", "docx", "wps", "wpt", "xls", "xlsx", "et", "ett", "ppt", "pptx", "dps", "dpt"
-    };
+    if (busy) {
+        QMessageBox::information(this, "正在处理任务", "当前正在执行打印任务，请等待完成后再添加文件。");
+        return;
+    }
+    const QStringList &kSupported = ui::supportedExtensions();
     QStringList skipped;
     for (const auto &path : paths) {
         QFileInfo f(path);
@@ -469,6 +471,7 @@ void Window::refreshPrinters() {
     notice->setText("正在查找打印机…"); updateActions();
     loadAsync(this, [] { return printers(); }, [this, old, gen](QVector<Printer> found) {
         if (gen != refreshGen) return;
+        printersLoaded = true;
         physicalPrinters.clear();
         devices->blockSignals(true); devices->clear();
         int selected = -1;
@@ -1038,21 +1041,95 @@ void Window::start() {
     }));
 }
 
+void Window::enterMainMode() {
+    standaloneQuickMode = false;
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        qApp->setQuitOnLastWindowClosed(false);
+        if (!tray->isVisible()) tray->show();
+    } else {
+        qApp->setQuitOnLastWindowClosed(true);
+    }
+    showWindow();
+}
+
+void Window::handleCommand(const LaunchCommand &cmd) {
+    if (cmd.action == "quick-print") {
+        openQuickPrint(cmd.files);
+        return;
+    }
+    enterMainMode();
+    if (cmd.action == "settings") {
+        switchToPage(1);
+    } else if (cmd.action == "about") {
+        switchToPage(2);
+    } else {
+        if (!cmd.files.isEmpty()) {
+            switchToPage(0);
+            addFiles(cmd.files);
+        }
+    }
+}
+
+void Window::openQuickPrint(const QStringList &paths) {
+    const QString preferred = devices->currentData().toString();
+    auto *dlg = new QuickPrintDialog(
+        paths,
+        printersLoaded,
+        physicalPrinters,
+        preferred,
+        capsCache,
+        settingsPage ? settingsPage->defaultOrder() : 0,
+        settingsPage ? settingsPage->defaultPdfPaper() : QString(),
+        nullptr);
+    ++activeQuickDialogs;
+
+    connect(dlg, &QuickPrintDialog::openInMainWindowRequested, this, [this](const QStringList &files) {
+        enterMainMode();
+        switchToPage(0);
+        if (!files.isEmpty()) addFiles(files);
+    });
+    connect(dlg, &QuickPrintDialog::printCompleted, this, [this](const QString &summary) {
+        statusBar()->showMessage(summary);
+        if (!standaloneQuickMode && !isVisible() && tray->isVisible())
+            tray->showMessage("打印清单", summary, QSystemTrayIcon::Information, 3000);
+    });
+    connect(dlg, &QObject::destroyed, this, [this] {
+        activeQuickDialogs = qMax(0, activeQuickDialogs - 1);
+        if (standaloneQuickMode && activeQuickDialogs == 0 && !isVisible() && !busy)
+            qApp->quit();
+    });
+
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+}
+
 void Window::showWindow() { showNormal(); raise(); activateWindow(); }
 void Window::requestExit() {
-    if (busy) {
-        showWindow();
-        if (QMessageBox::question(this, "退出打印清单", "任务仍在处理，完成后退出？") == QMessageBox::Yes)
-            exiting = true;
+    if (busy || activeQuickDialogs > 0) {
+        if (busy) {
+            showWindow();
+            if (QMessageBox::question(this, "退出打印清单", "任务仍在处理，完成后退出？") == QMessageBox::Yes)
+                exiting = true;
+            return;
+        }
+        QMessageBox::information(this, "退出打印清单", "仍有快速打印窗口打开，请先关闭后再退出。");
         return;
     }
     qApp->quit();
 }
 void Window::closeEvent(QCloseEvent *event) {
-    if (closeToTray && tray->isVisible() && QSystemTrayIcon::isSystemTrayAvailable()) {
+    if (!standaloneQuickMode && closeToTray && tray->isVisible() && QSystemTrayIcon::isSystemTrayAvailable()) {
         hide(); event->ignore(); return;
     }
     if (busy) { event->ignore(); requestExit(); return; }
+    if (activeQuickDialogs > 0) {
+        standaloneQuickMode = true;
+        if (tray->isVisible()) tray->hide();
+        hide();
+        event->ignore();
+        return;
+    }
     QMainWindow::closeEvent(event);
     qApp->quit();
 }

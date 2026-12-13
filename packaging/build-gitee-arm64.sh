@@ -58,17 +58,20 @@ EOF
   cat > "${TOOLCHAIN_FILE}" <<'EOF'
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_LIBRARY_ARCHITECTURE aarch64-linux-gnu)
 set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
 set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
-set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu)
+set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu /usr/include/aarch64-linux-gnu)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE BOTH)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 EOF
   CMAKE_ARGS+=(
     -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN_FILE}"
     -DQt5_DIR=/usr/lib/aarch64-linux-gnu/cmake/Qt5
+    -DCUPS_INCLUDE_DIR=/usr/include
+    -DCUPS_LIBRARIES=/usr/lib/aarch64-linux-gnu/libcups.so
   )
   STRIP_BIN="aarch64-linux-gnu-strip"
 fi
@@ -87,6 +90,7 @@ mkdir -p \
   "${STAGE_DIR}/DEBIAN" \
   "${STAGE_DIR}/usr/bin" \
   "${STAGE_DIR}/usr/share/applications" \
+  "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions" \
   "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/48x48/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/128x128/apps" \
@@ -101,6 +105,8 @@ fi
 
 install -m 0644 "${ROOT_DIR}/packaging/print-kit.desktop" "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 "${ROOT_DIR}/packaging/print-kit-uos-menu.desktop" "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 install -m 0644 "${ROOT_DIR}/packaging/print-kit.svg" "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
 
 for size in 48 128 256; do
@@ -118,7 +124,7 @@ Section: utils
 Priority: optional
 Architecture: arm64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6 (>= 2.28), libcups2 (>= 2.2), libqt5concurrent5 (>= 5.11.3), libqt5core5a (>= 5.11.3), libqt5gui5 (>= 5.11.3), libqt5widgets5 (>= 5.11.3), libstdc++6 (>= 5.2), poppler-utils
+Depends: libc6 (>= 2.28), libcups2 (>= 2.2), libqt5concurrent5 (>= 5.11.3), libqt5core5a (>= 5.11.3), libqt5gui5 (>= 5.11.3), libqt5network5 (>= 5.11.3), libqt5widgets5 (>= 5.11.3), libstdc++6 (>= 5.2), poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Description: 打印清单 - 批量文档打印与 PDF 合并工具
  适用于 ARM、Linux 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、PPT、WPS 与 PDF。

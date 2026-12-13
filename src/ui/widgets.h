@@ -14,6 +14,18 @@
 
 namespace ui {
 
+inline const QStringList &supportedExtensions() {
+    static const QStringList exts = {
+        "pdf", "doc", "docx", "wps", "wpt", "xls", "xlsx", "et", "ett", "ppt", "pptx", "dps", "dpt"
+    };
+    return exts;
+}
+
+inline QString supportedFileFilter() {
+    return "支持的文件 (*.doc *.docx *.wps *.wpt *.xls *.xlsx *.et *.ett *.ppt *.pptx *.dps *.dpt *.pdf "
+           "*.DOC *.DOCX *.WPS *.WPT *.XLS *.XLSX *.ET *.ETT *.PPT *.PPTX *.DPS *.DPT *.PDF);;所有文件 (*)";
+}
+
 inline const QVector<QPair<QString, QString>> &pdfPaperChoices() {
     static const QVector<QPair<QString, QString>> choices = {
         {"A4", "A4"},

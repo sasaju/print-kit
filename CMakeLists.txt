@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt5 5.11.3 REQUIRED COMPONENTS Widgets Concurrent)
+find_package(Qt5 5.11.3 REQUIRED COMPONENTS Widgets Concurrent Network)
 
 if(UNIX)
     find_package(Cups REQUIRED)
@@ -25,10 +25,14 @@ set(CORE_SOURCES
     src/core/converter.h
     src/core/converter.cpp
     src/core/cupsmanager.cpp
+    src/core/singleinstance.h
+    src/core/singleinstance.cpp
 )
 
 set(UI_SOURCES
     src/ui/widgets.h
+    src/ui/quickprintdialog.h
+    src/ui/quickprintdialog.cpp
     src/ui/settingspage.h
     src/ui/settingspage.cpp
     src/ui/aboutpage.h
@@ -48,7 +52,7 @@ add_executable(print-kit WIN32
     ${RESOURCE_FILES}
 )
 target_include_directories(print-kit PRIVATE src)
-target_link_libraries(print-kit PRIVATE Qt5::Widgets Qt5::Concurrent)
+target_link_libraries(print-kit PRIVATE Qt5::Widgets Qt5::Concurrent Qt5::Network)
 if(PRINT_KIT_HAS_CUPS)
     target_compile_definitions(print-kit PRIVATE PRINT_KIT_USE_CUPS)
     target_include_directories(print-kit PRIVATE ${CUPS_INCLUDE_DIRS} ${CUPS_INCLUDE_DIR})

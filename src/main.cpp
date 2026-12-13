@@ -1,3 +1,4 @@
+#include "core/singleinstance.h"
 #include "ui/window.h"
 #include <QApplication>
 #include <QFile>
@@ -14,6 +15,18 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     app.setDesktopFileName("print-kit");
 #endif
+
+    const LaunchCommand cmd = SingleInstance::parseArguments(app.arguments());
+
+    SingleInstance instance;
+    if (!instance.startPrimary()) {
+        if (instance.sendToPrimary(cmd)) return 0;
+        // Previous primary may have just exited; retry claiming ownership once.
+        if (!instance.startPrimary()) {
+            if (instance.sendToPrimary(cmd)) return 0;
+        }
+    }
+
     app.setStyle("Fusion");
     app.setWindowIcon(QIcon(":/icons/app-icon.png"));
 
@@ -21,14 +34,14 @@ int main(int argc, char **argv) {
     if (style.open(QIODevice::ReadOnly))
         app.setStyleSheet(QString::fromUtf8(style.readAll()));
 
-    Window window;
-    QStringList files;
-    for (const QString &arg : app.arguments().mid(1)) {
-        if (arg == "--settings") window.switchToPage(1);
-        else if (arg == "--about") window.switchToPage(2);
-        else files << arg;
-    }
-    window.show();
-    if (!files.isEmpty()) window.addFiles(files);
+    const bool standaloneQuick = (cmd.action == "quick-print");
+    Window window(standaloneQuick);
+
+    QObject::connect(&instance, &SingleInstance::commandReceived, &window,
+                     [&window](const LaunchCommand &incoming) {
+                         window.handleCommand(incoming);
+                     });
+
+    window.handleCommand(cmd);
     return app.exec();
 }

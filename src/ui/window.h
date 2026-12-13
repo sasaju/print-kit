@@ -1,5 +1,6 @@
 #pragma once
 #include "core/model.h"
+#include "core/singleinstance.h"
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QMap>
@@ -20,9 +21,12 @@ class SettingsPage;
 
 class Window final : public QMainWindow {
 public:
-    Window();
+    explicit Window(bool standaloneQuick = false);
     void addFiles(const QStringList &paths);
     void switchToPage(int index);
+    void handleCommand(const LaunchCommand &cmd);
+    void openQuickPrint(const QStringList &paths);
+    void enterMainMode();
 protected:
     void closeEvent(QCloseEvent *event) override;
 private:
@@ -76,6 +80,9 @@ private:
     QFutureWatcher<QString> work;
     QString wpsPkgVersion;
     bool closeToTray = true;
+    bool standaloneQuickMode = false;
+    bool printersLoaded = false;
     bool busy = false, exiting = false;
+    int activeQuickDialogs = 0;
     int refreshGen = 0;
 };
