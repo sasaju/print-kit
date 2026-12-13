@@ -36,12 +36,18 @@ set(CORE_SOURCES
     src/core/converter.h
     src/core/converter.cpp
     src/core/cupsmanager.cpp
+    src/core/history.h
+    src/core/history.cpp
+    src/core/printerprefs.h
+    src/core/printerprefs.cpp
     src/core/singleinstance.h
     src/core/singleinstance.cpp
 )
 
 set(UI_SOURCES
     src/ui/widgets.h
+    src/ui/historypage.h
+    src/ui/historypage.cpp
     src/ui/quickprintdialog.h
     src/ui/quickprintdialog.cpp
     src/ui/settingspage.h

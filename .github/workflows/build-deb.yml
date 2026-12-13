@@ -15,6 +15,10 @@ on:
         required: false
         type: boolean
         default: false
+      notes:
+        description: '更新说明（留空则自动读取提交正文或自上个版本以来的提交记录）'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -129,13 +133,56 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
+      - name: Generate release notes
+        if: steps.ver.outputs.should_release == 'true'
+        shell: bash
+        env:
+          INPUT_NOTES: ${{ inputs.notes }}
+          REL_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES_BODY=""
+          if [ -n "${INPUT_NOTES}" ]; then
+            NOTES_BODY="${INPUT_NOTES}"
+          else
+            COMMIT_BODY="$(git log -1 --format=%b | sed '/^[[:space:]]*$/d')"
+            if [ -n "${COMMIT_BODY}" ]; then
+              NOTES_BODY="${COMMIT_BODY}"
+            else
+              PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "v${REL_VERSION}" | head -n 1 || true)"
+              RANGE="${PREV_TAG:+${PREV_TAG}..}HEAD"
+              NOTES_BODY="$(git log "${RANGE}" --no-merges --format='%s' \
+                | grep -v '^chore: bump version to ' \
+                | sed -E 's/[[:space:]]*\[(build|release|skip ci|ci skip)\]//g; s/^[[:space:]]+//; s/[[:space:]]+$//' \
+                | awk 'NF { print "- " $0 }')"
+            fi
+          fi
+
+          if [ -z "${NOTES_BODY}" ]; then
+            NOTES_BODY="- 常规构建与维护更新"
+          fi
+
+          {
+            echo "### 更新内容"
+            echo ""
+            printf '%s\n' "${NOTES_BODY}"
+            echo ""
+            echo "### 安装方式（ARM64 Linux）"
+            echo ""
+            echo '```bash'
+            echo "sudo apt install ./print-kit_${REL_VERSION}_arm64.deb"
+            echo '```'
+          } > dist/release-notes.md
+          cat dist/release-notes.md
+
       - name: Publish GitHub Release
         if: steps.ver.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Print Kit v${{ steps.ver.outputs.version }}
-          generate_release_notes: true
+          body_path: dist/release-notes.md
+          generate_release_notes: false
           files: |
             dist/*.deb
             dist/*.tar.gz

@@ -1,4 +1,5 @@
 #include "ui/quickprintdialog.h"
+#include "core/printerprefs.h"
 #include "ui/widgets.h"
 #include <QCloseEvent>
 #include <QFileDialog>
@@ -261,6 +262,12 @@ QuickPrintDialog::QuickPrintDialog(const QStringList &paths,
         busy = false;
         progressBar->hide();
         const QString error = work.result();
+        pendingRecord.timestamp = QDateTime::currentDateTime();
+        pendingRecord.success = error.isEmpty();
+        pendingRecord.error = error;
+        HistoryStore::append(pendingRecord);
+        emit historyUpdated();
+
         if (error.isEmpty()) {
             const QString summary = isMergePdfMode()
                 ? QString("已合并保存 %1 个文件").arg(validFiles.size())
@@ -409,7 +416,8 @@ void QuickPrintDialog::refreshPrinters() {
             names << p.name;
             if (p.isDefault && defName.isEmpty()) defName = p.name;
         }
-        const QString preferred = !prev.isEmpty() ? prev : defName;
+        const QString savedDef = PrinterPrefs::defaultPrinter();
+        const QString preferred = !prev.isEmpty() ? prev : (!savedDef.isEmpty() ? savedDef : defName);
         populatePrinters(names, preferred);
         adjustSize();
     });
@@ -439,6 +447,7 @@ void QuickPrintDialog::ensureCapabilities(const QString &printerName) {
 }
 
 void QuickPrintDialog::rebuildDriverOptions(const QString &printerName) {
+    const QMap<QString, QString> saved = PrinterPrefs::optionsFor(printerName);
     auto fill = [&](QLabel *lbl, QComboBox *combo, const QString &role) {
         combo->blockSignals(true);
         combo->clear();
@@ -456,7 +465,10 @@ void QuickPrintDialog::rebuildDriverOptions(const QString &printerName) {
             return;
         }
         for (const auto &ch : opt->choices) combo->addItem(ch.second, ch.first);
-        combo->setCurrentIndex(qMax(0, combo->findData(opt->selected)));
+        QString selectedVal = opt->selected;
+        if (saved.contains(opt->key) && !optionChoiceLabel(*opt, saved.value(opt->key)).isEmpty())
+            selectedVal = saved.value(opt->key);
+        combo->setCurrentIndex(qMax(0, combo->findData(selectedVal)));
         lbl->show();
         combo->show();
         combo->blockSignals(false);
@@ -532,6 +544,9 @@ void QuickPrintDialog::startPrint() {
     const QString pageRange = rangeEdit->text().trimmed();
 
     Batch b;
+    pendingRecord = HistoryRecord();
+    pendingRecord.mode = saving ? "merge_pdf" : "print";
+    pendingRecord.source = "quick";
     if (saving) {
         const QString defaultName = validFiles.size() == 1
             ? (QFileInfo(validFiles.first()).completeBaseName() + ".pdf")
@@ -542,30 +557,53 @@ void QuickPrintDialog::startPrint() {
         dialog.selectFile(defaultName);
         if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return;
         b.destination = dialog.selectedFiles().first();
+        pendingRecord.destination = b.destination;
 
         const QString paper = pdfPaperCombo->currentData().toString();
+        const QString paperLabel = pdfPaperCombo->currentText();
         for (const QString &path : validFiles) {
             Entry e;
             e.path = path;
             e.range = pageRange;
             e.paperSize = paper;
             b.files.append(e);
+
+            HistoryFileEntry hf;
+            hf.path = path;
+            hf.name = QFileInfo(path).fileName();
+            hf.range = pageRange;
+            hf.pdfPaper = paper;
+            hf.summary = paperLabel;
+            pendingRecord.files.append(hf);
         }
     } else {
         const QString printerName = currentPrinter();
         if (printerName.isEmpty() || !capsCache.contains(printerName)) return;
         const Capabilities &caps = capsCache.value(printerName);
 
+        const QMap<QString, QString> savedOpts = PrinterPrefs::optionsFor(printerName);
         QMap<QString, QString> opts;
         for (const auto &o : caps.options) {
-            if (o.advanced) continue;
-            opts.insert(o.key, o.selected);
+            if (o.advanced) {
+                const QString ov = savedOpts.value(o.key);
+                if (!ov.isEmpty() && !optionChoiceLabel(o, ov).isEmpty())
+                    opts.insert(o.key, ov);
+                continue;
+            }
+            QString val = o.selected;
+            if (savedOpts.contains(o.key) && !optionChoiceLabel(o, savedOpts.value(o.key)).isEmpty())
+                val = savedOpts.value(o.key);
+            opts.insert(o.key, val);
         }
+        QStringList summaryParts;
         auto applyRole = [&](const QString &role, QComboBox *combo) {
             if (!combo->isVisible()) return;
             if (const Option *opt = findRoleOption(caps, role)) {
                 const QString val = combo->currentData().toString();
-                if (!val.isEmpty()) opts.insert(opt->key, val);
+                if (!val.isEmpty()) {
+                    opts.insert(opt->key, val);
+                    summaryParts << combo->currentText();
+                }
             }
         };
         applyRole("media", mediaCombo);
@@ -584,6 +622,11 @@ void QuickPrintDialog::startPrint() {
         b.ticket.bySet = orderCombo->currentIndex() == 0;
         b.ticket.options = opts;
 
+        pendingRecord.printer = printerName;
+        pendingRecord.copies = b.ticket.copies;
+        pendingRecord.bySet = b.ticket.bySet;
+        const QString fileSummary = summaryParts.isEmpty() ? "默认" : summaryParts.join(" · ");
+
         for (const QString &path : validFiles) {
             Entry e;
             e.path = path;
@@ -592,6 +635,13 @@ void QuickPrintDialog::startPrint() {
             e.paperSize = paperSize;
             e.options = opts;
             b.files.append(e);
+
+            HistoryFileEntry hf;
+            hf.path = path;
+            hf.name = QFileInfo(path).fileName();
+            hf.range = pageRange;
+            hf.summary = fileSummary;
+            pendingRecord.files.append(hf);
         }
     }
 
@@ -612,6 +662,13 @@ void QuickPrintDialog::startPrint() {
                         ? QFileInfo(b.files[row].path).fileName() : QString();
                     statusLabel->setText(fname.isEmpty() ? s : (fname + " · " + s));
                     if (s == "已准备") progressBar->setValue(row + 1);
+                    if (s.startsWith("已提交 ")) {
+                        for (const QString &part : s.mid(4).split(',')) {
+                            const QString jid = part.trimmed();
+                            if (!jid.isEmpty() && !pendingRecord.jobIds.contains(jid))
+                                pendingRecord.jobIds << jid;
+                        }
+                    }
                 }, Qt::QueuedConnection);
             });
             return QString();

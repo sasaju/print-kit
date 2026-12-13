@@ -1,4 +1,5 @@
 #pragma once
+#include "core/history.h"
 #include "core/model.h"
 #include "core/singleinstance.h"
 #include <QFutureWatcher>
@@ -17,6 +18,7 @@ class QStackedWidget;
 class QSystemTrayIcon;
 class QTreeWidget;
 class QTreeWidgetItem;
+class HistoryPage;
 class SettingsPage;
 
 class Window final : public QMainWindow {
@@ -51,11 +53,13 @@ private:
     void resetSelectionOverrides();
     void updateActions();
     void start();
+    void loadFromHistory(const HistoryRecord &record);
     void requestExit();
     void showWindow();
 
     QStackedWidget *pages;
-    QPushButton *navPrint, *navSettings, *navAbout;
+    QPushButton *navPrint, *navHistory, *navSettings, *navAbout;
+    HistoryPage *historyPage;
     SettingsPage *settingsPage;
 
     // Print page widgets
@@ -78,6 +82,7 @@ private:
     QMap<QString, QMap<QString, QString>> printerDefaults;
     QMap<QString, QComboBox *> controls;
     QFutureWatcher<QString> work;
+    HistoryRecord pendingRecord;
     QString wpsPkgVersion;
     bool closeToTray = true;
     bool standaloneQuickMode = false;

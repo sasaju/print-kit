@@ -5,6 +5,7 @@
     <file>icons/chevron-down.png</file>
     <file>icons/chevron-up.png</file>
     <file>icons/icon-print.png</file>
+    <file>icons/icon-history.png</file>
     <file>icons/icon-settings.png</file>
     <file>icons/icon-about.png</file>
   </qresource>

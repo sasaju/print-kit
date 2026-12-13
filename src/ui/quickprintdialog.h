@@ -1,4 +1,5 @@
 #pragma once
+#include "core/history.h"
 #include "core/model.h"
 #include <QDialog>
 #include <QFutureWatcher>
@@ -29,6 +30,7 @@ public:
 signals:
     void openInMainWindowRequested(const QStringList &paths);
     void printCompleted(const QString &summary);
+    void historyUpdated();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -84,6 +86,7 @@ private:
     QMap<QString, QString> capsErrors;
     QSet<QString> capsLoading;
     QFutureWatcher<QString> work;
+    HistoryRecord pendingRecord;
     bool busy = false;
     bool refreshingPrinters = false;
     int refreshGen = 0;

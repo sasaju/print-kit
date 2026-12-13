@@ -1,9 +1,11 @@
 #include "ui/window.h"
 #include "ui/aboutpage.h"
+#include "ui/historypage.h"
 #include "ui/quickprintdialog.h"
 #include "ui/settingspage.h"
 #include "ui/widgets.h"
 #include "core/converter.h"
+#include "core/printerprefs.h"
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCloseEvent>
@@ -112,15 +114,18 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
         return btn;
     };
     navPrint = makeNavBtn(":/icons/icon-print.png", "打印队列", 0);
-    navSettings = makeNavBtn(":/icons/icon-settings.png", "设置", 1);
-    navAbout = makeNavBtn(":/icons/icon-about.png", "关于", 2);
+    navHistory = makeNavBtn(":/icons/icon-history.png", "打印记录", 1);
+    navSettings = makeNavBtn(":/icons/icon-settings.png", "设置", 2);
+    navAbout = makeNavBtn(":/icons/icon-about.png", "关于", 3);
     navPrint->setChecked(true);
     topBar->addStretch();
     outer->addLayout(topBar);
 
+    historyPage = new HistoryPage;
     settingsPage = new SettingsPage;
     pages = new QStackedWidget;
     pages->addWidget(buildPrintPage());
+    pages->addWidget(historyPage);
     pages->addWidget(settingsPage);
     pages->addWidget(new AboutPage);
     outer->addWidget(pages, 1);
@@ -129,11 +134,30 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
         switchToPage(idx);
     });
 
+    historyPage->onReloadToQueue = [this](const HistoryRecord &rec) { loadFromHistory(rec); };
     settingsPage->onCloseToTrayChanged = [this](bool v) { closeToTray = v; };
     settingsPage->onDefaultOrderChanged = [this](int idx) { order->setCurrentIndex(idx); };
     settingsPage->onDefaultPdfPaperChanged = [this](const QString &val) {
         const int idx = pdfPaperSize->findData(val);
         if (idx >= 0) pdfPaperSize->setCurrentIndex(idx);
+    };
+    settingsPage->onHistoryRetentionChanged = [this](int) { historyPage->reload(); };
+    settingsPage->onRefreshPrintersRequested = [this] { refreshPrinters(); };
+    settingsPage->onEnsurePrinterCapsRequested = [this](const QString &p) { ensureCapabilities(p); };
+    settingsPage->onDefaultPrinterChanged = [this](const QString &chosen) {
+        if (chosen.isEmpty()) {
+            refreshPrinters();
+            return;
+        }
+        const int idx = devices->findData(chosen);
+        if (idx >= 0) devices->setCurrentIndex(idx);
+    };
+    settingsPage->onPrinterOptionsChanged = [this](const QString &printerName) {
+        printerDefaults = PrinterPrefs::loadAllOptions();
+        if (printerName.isEmpty() || printerName == defaultPrinter())
+            rebuildOptionControls(defaultPrinter());
+        refreshQueueSummaries();
+        updateActions();
     };
     settingsPage->onWpsConfigChanged = [this] { updateWpsStatus(); };
 
@@ -176,9 +200,22 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
         qApp->setQuitOnLastWindowClosed(false);
     }
     connect(&work, &QFutureWatcher<QString>::finished, this, [this] {
-        busy = false; progress->hide(); syncSelectionControls(); updateActions();
+        busy = false; progress->hide();
         const QString error = work.result();
-        const QString summary = error.isEmpty() ? "本批任务已处理" : "任务中止：" + error;
+        pendingRecord.timestamp = QDateTime::currentDateTime();
+        pendingRecord.success = error.isEmpty();
+        pendingRecord.error = error;
+        historyPage->setRecords(HistoryStore::append(pendingRecord));
+
+        if (error.isEmpty()) {
+            // Submitted job is now archived in HistoryPage; clear queue for the next batch.
+            queue->clear();
+        }
+        syncSelectionControls(); updateActions();
+        const QString summary = error.isEmpty()
+            ? (pendingRecord.mode == "merge_pdf" ? "合并 PDF 已保存，并记入打印记录"
+                                                 : "本批任务已提交，并记入打印记录")
+            : ("任务中止：" + error);
         statusBar()->showMessage(summary);
         if (!error.isEmpty()) {
             if (isVisible()) QMessageBox::warning(this, "任务中止", error);
@@ -188,6 +225,8 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
     });
 
     settingsPage->reload();
+    historyPage->reload();
+    printerDefaults = PrinterPrefs::loadAllOptions();
     closeToTray = settingsPage->closeToTray();
     order->setCurrentIndex(settingsPage->defaultOrder());
     const int pIdx = pdfPaperSize->findData(settingsPage->defaultPdfPaper());
@@ -203,8 +242,9 @@ void Window::switchToPage(int index) {
     if (index < 0 || index >= pages->count()) return;
     pages->setCurrentIndex(index);
     if (index == 0) navPrint->setChecked(true);
-    else if (index == 1) { navSettings->setChecked(true); updateWpsStatus(); }
-    else if (index == 2) navAbout->setChecked(true);
+    else if (index == 1) { navHistory->setChecked(true); historyPage->reload(); }
+    else if (index == 2) { navSettings->setChecked(true); updateWpsStatus(); settingsPage->refreshPrinterControls(); }
+    else if (index == 3) navAbout->setChecked(true);
 }
 
 QWidget *Window::buildPrintPage() {
@@ -346,6 +386,9 @@ QWidget *Window::buildPrintPage() {
     connect(actionButton, &QPushButton::clicked, this, [this] { start(); });
     connect(refresh, &QPushButton::clicked, this, [this] { refreshPrinters(); });
     connect(devices, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { loadDefaultPrinterOptions(); });
+    connect(devices, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        PrinterPrefs::setDefaultPrinter(devices->currentData().toString());
+    });
     connect(pdfPaperSize, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
         refreshQueueSummaries(); updateActions();
     });
@@ -473,19 +516,23 @@ void Window::refreshPrinters() {
         if (gen != refreshGen) return;
         printersLoaded = true;
         physicalPrinters.clear();
+        const QString savedDef = old.isEmpty() ? PrinterPrefs::defaultPrinter() : old;
         devices->blockSignals(true); devices->clear();
         int selected = -1;
+        int sysDefault = -1;
         for (const auto &p : found) {
             physicalPrinters << p.name;
             devices->addItem(p.name, p.name);
-            if ((old.isEmpty() && p.isDefault) || p.name == old) selected = devices->count() - 1;
+            if (p.isDefault && sysDefault < 0) sysDefault = devices->count() - 1;
+            if (!savedDef.isEmpty() && p.name == savedDef) selected = devices->count() - 1;
         }
         devices->addItem("合并另存为 PDF", kMergePdfPrinter);
-        if (old == kMergePdfPrinter || found.isEmpty()) selected = devices->count() - 1;
-        else if (selected < 0) selected = 0;
+        if (savedDef == kMergePdfPrinter || found.isEmpty()) selected = devices->count() - 1;
+        else if (selected < 0) selected = sysDefault >= 0 ? sysDefault : 0;
         devices->setCurrentIndex(selected);
         devices->blockSignals(false);
         refresh->setEnabled(true); devices->setEnabled(true);
+        settingsPage->setPrinters(physicalPrinters);
         for (int i = 0; i < queue->topLevelItemCount(); ++i) {
             const QString p = queue->topLevelItem(i)->data(0, RolePrinter).toString();
             if (!p.isEmpty() && physicalPrinters.contains(p)) ensureCapabilities(p);
@@ -508,6 +555,7 @@ void Window::ensureCapabilities(const QString &printerName) {
         capsLoading.remove(printerName);
         if (result.second.isEmpty()) capsCache.insert(printerName, result.first);
         else capsErrors.insert(printerName, result.second);
+        settingsPage->setPrinterCapabilities(printerName, result.first, result.second);
         if (printerName == defaultPrinter()) rebuildOptionControls(printerName);
         refreshQueueSummaries();
         syncSelectionControls();
@@ -554,8 +602,13 @@ void Window::rebuildOptionControls(const QString &printerName) {
         const bool isAdv = o.advanced;
         connect(combo, QOverload<int>::of(&QComboBox::activated), this, [this, printerName, key, isAdv, combo](int) {
             const QString val = combo->currentData().toString();
-            if (isAdv && val.isEmpty()) printerDefaults[printerName].remove(key);
-            else printerDefaults[printerName].insert(key, val);
+            if (isAdv && val.isEmpty()) {
+                printerDefaults[printerName].remove(key);
+                PrinterPrefs::removeOption(printerName, key);
+            } else {
+                printerDefaults[printerName].insert(key, val);
+                PrinterPrefs::setOption(printerName, key, val);
+            }
             refreshQueueSummaries();
             updateActions();
         });
@@ -1022,6 +1075,28 @@ void Window::start() {
         }
     }
 
+    pendingRecord = HistoryRecord();
+    pendingRecord.mode = saving ? "merge_pdf" : "print";
+    pendingRecord.source = "main";
+    pendingRecord.destination = b.destination;
+    pendingRecord.printer = saving ? QString() : b.ticket.printer;
+    pendingRecord.copies = saving ? 1 : b.ticket.copies;
+    pendingRecord.bySet = saving ? true : b.ticket.bySet;
+    for (int i = 0; i < queue->topLevelItemCount(); ++i) {
+        auto *item = queue->topLevelItem(i);
+        HistoryFileEntry hf;
+        hf.path = item->data(0, RolePath).toString();
+        hf.name = item->text(0);
+        hf.range = item->data(1, Qt::UserRole).toString();
+        hf.printer = item->data(0, RolePrinter).toString();
+        hf.pdfPaper = item->data(0, RolePdfPaper).toString();
+        hf.mediaOverride = item->data(0, RoleMedia).toString();
+        hf.colorOverride = item->data(0, RoleColor).toString();
+        hf.sidesOverride = item->data(0, RoleSides).toString();
+        hf.summary = item->text(2);
+        pendingRecord.files.append(hf);
+    }
+
     for (int i = 0; i < b.files.size(); ++i) queue->topLevelItem(i)->setText(3, "等待准备");
     busy = true; syncSelectionControls(); updateActions();
     progress->show(); progress->setRange(0, b.files.size()); progress->setValue(0);
@@ -1034,11 +1109,73 @@ void Window::start() {
                     item->setText(3, s); item->setToolTip(3, s);
                     statusBar()->showMessage(item->text(0) + " · " + s);
                     if (s == "已准备") progress->setValue(row + 1);
+                    if (s.startsWith("已提交 ")) {
+                        for (const QString &part : s.mid(4).split(',')) {
+                            const QString jid = part.trimmed();
+                            if (!jid.isEmpty() && !pendingRecord.jobIds.contains(jid))
+                                pendingRecord.jobIds << jid;
+                        }
+                    }
                 }, Qt::QueuedConnection);
             });
             return QString();
         } catch (const std::exception &e) { return QString::fromUtf8(e.what()); }
     }));
+}
+
+void Window::loadFromHistory(const HistoryRecord &record) {
+    if (busy) {
+        QMessageBox::information(this, "正在处理任务", "当前正在执行打印任务，请等待完成后再载入。");
+        return;
+    }
+    const bool queueWasEmpty = (queue->topLevelItemCount() == 0);
+    if (queueWasEmpty) {
+        if (record.mode == "merge_pdf") {
+            const int mIdx = devices->findData(kMergePdfPrinter);
+            if (mIdx >= 0) devices->setCurrentIndex(mIdx);
+        } else {
+            if (!record.printer.isEmpty()) {
+                const int pIdx = devices->findData(record.printer);
+                if (pIdx >= 0) devices->setCurrentIndex(pIdx);
+            }
+            copies->setValue(qBound(1, record.copies, 999));
+            order->setCurrentIndex(record.bySet ? 0 : 1);
+        }
+    }
+
+    QStringList missing;
+    int added = 0;
+    for (const auto &hf : record.files) {
+        QFileInfo fi(hf.path);
+        if (!fi.isFile()) {
+            missing << hf.name;
+            continue;
+        }
+        auto *item = new QTreeWidgetItem(queue, {fi.fileName(), "全部", "默认", "待处理"});
+        item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
+        item->setData(0, RolePath, fi.absoluteFilePath());
+        item->setData(1, Qt::UserRole, hf.range);
+        item->setData(0, RolePrinter, hf.printer);
+        item->setData(0, RolePdfPaper, hf.pdfPaper);
+        item->setData(0, RoleMedia, hf.mediaOverride);
+        item->setData(0, RoleColor, hf.colorOverride);
+        item->setData(0, RoleSides, hf.sidesOverride);
+        item->setToolTip(0, fi.absoluteFilePath());
+        if (!hf.printer.isEmpty() && physicalPrinters.contains(hf.printer))
+            ensureCapabilities(hf.printer);
+        updateItemSummary(item);
+        ++added;
+    }
+    syncSelectionControls();
+    updateActions();
+    if (added > 0) {
+        switchToPage(0);
+        statusBar()->showMessage(QString("已从打印记录载入 %1 个文件").arg(added));
+    }
+    if (!missing.isEmpty()) {
+        QMessageBox::information(this, "部分原文件未找到",
+            "以下文件已移动或删除，未能载入：\n" + missing.join("\n"));
+    }
 }
 
 void Window::enterMainMode() {
@@ -1058,10 +1195,12 @@ void Window::handleCommand(const LaunchCommand &cmd) {
         return;
     }
     enterMainMode();
-    if (cmd.action == "settings") {
+    if (cmd.action == "history") {
         switchToPage(1);
-    } else if (cmd.action == "about") {
+    } else if (cmd.action == "settings") {
         switchToPage(2);
+    } else if (cmd.action == "about") {
+        switchToPage(3);
     } else {
         if (!cmd.files.isEmpty()) {
             switchToPage(0);
@@ -1092,6 +1231,9 @@ void Window::openQuickPrint(const QStringList &paths) {
         statusBar()->showMessage(summary);
         if (!standaloneQuickMode && !isVisible() && tray->isVisible())
             tray->showMessage("打印清单", summary, QSystemTrayIcon::Information, 3000);
+    });
+    connect(dlg, &QuickPrintDialog::historyUpdated, this, [this] {
+        if (historyPage) historyPage->reload();
     });
     connect(dlg, &QObject::destroyed, this, [this] {
         activeQuickDialogs = qMax(0, activeQuickDialogs - 1);
