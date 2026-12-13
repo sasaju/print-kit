@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Action
+Name=Quick Print
+Name[zh_CN]=快速打印
+Tooltip=Quick Print with Print Kit
+Tooltip[zh_CN]=使用打印清单快速打印
+Icon=print-kit
+Profiles=profile-default;
+
+[X-Action-Profile profile-default]
+SelectionCount=>0
+Schemes=file;
+MimeTypes=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.wps;application/wps-office.wpt;application/vnd.ms-works;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/wps-office.et;application/wps-office.ett;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/wps-office.dps;application/wps-office.dpt;
+Exec=/usr/bin/print-kit --quick-print %F

@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -9,7 +10,6 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
-#include <QStandardPaths>
 #include <QThread>
 #include <QUrl>
 
@@ -99,9 +99,7 @@ QString SingleInstance::serverName() const {
 }
 
 QString SingleInstance::lockFilePath() const {
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (dir.isEmpty() || !QDir(dir).exists()) dir = QDir::tempPath();
-    return QDir(dir).filePath(QString("print-kit-%1.lock").arg(userScopeToken()));
+    return QDir::temp().filePath(QString("print-kit-%1.lock").arg(userScopeToken()));
 }
 
 bool SingleInstance::startPrimary() {
@@ -142,17 +140,35 @@ bool SingleInstance::sendToPrimary(const LaunchCommand &cmd, int timeoutMs) cons
         QLocalSocket sock;
         sock.connectToServer(name, QIODevice::ReadWrite);
         if (sock.waitForConnected(qMax(250, timeoutMs / 3))) {
-            sock.write(payload);
+            if (sock.write(payload) != payload.size()) {
+                sock.disconnectFromServer();
+                continue;
+            }
             sock.flush();
-            if (!sock.waitForBytesWritten(timeoutMs)) return false;
-            if (sock.waitForReadyRead(timeoutMs)) {
-                const QByteArray ack = sock.readAll();
-                if (ack.contains("OK")) {
-                    sock.disconnectFromServer();
-                    return true;
+            QElapsedTimer timer;
+            timer.start();
+            // On Unix, flush() may synchronously drain the entire write buffer.
+            // Qt's waitForBytesWritten() returns false immediately when bytesToWrite() == 0,
+            // so only wait while unsent bytes remain.
+            bool writeOk = true;
+            while (sock.bytesToWrite() > 0) {
+                const int remaining = timeoutMs - static_cast<int>(timer.elapsed());
+                if (remaining <= 0 || !sock.waitForBytesWritten(remaining)) {
+                    writeOk = false;
+                    break;
                 }
             }
-            // Even if ack timed out right as server closed, bytes were written
+            if (!writeOk) {
+                sock.disconnectFromServer();
+                continue;
+            }
+
+            QByteArray ack;
+            while (!ack.contains("OK")) {
+                const int remaining = timeoutMs - static_cast<int>(timer.elapsed());
+                if (remaining <= 0 || !sock.waitForReadyRead(remaining)) break;
+                ack.append(sock.readAll());
+            }
             sock.disconnectFromServer();
             return true;
         }

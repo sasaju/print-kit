@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Menu
+Name=Print Kit
+Name[zh_CN]=打印清单
+Tooltip=Print Kit
+Tooltip[zh_CN]=打印清单
+Icon=print-kit
+ItemsList=print-kit-quick-print;print-kit-add;

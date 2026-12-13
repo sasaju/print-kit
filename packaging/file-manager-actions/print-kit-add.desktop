@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Action
+Name=Add to Print Kit
+Name[zh_CN]=添加到打印清单
+Tooltip=Add selected files to Print Kit queue
+Tooltip[zh_CN]=将选中文件添加到打印清单队列
+Icon=print-kit
+Profiles=profile-default;
+
+[X-Action-Profile profile-default]
+SelectionCount=>0
+Schemes=file;
+MimeTypes=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.wps;application/wps-office.wpt;application/vnd.ms-works;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/wps-office.et;application/wps-office.ett;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/wps-office.dps;application/wps-office.dpt;
+Exec=/usr/bin/print-kit --add %F

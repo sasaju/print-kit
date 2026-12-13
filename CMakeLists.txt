@@ -87,8 +87,8 @@ if(WPS_SDK_ROOT AND UNIX)
         src/wps/wps_ppt.cpp
     )
     add_executable(print-kit-wps ${WPS_SOURCES})
-    target_include_directories(print-kit-wps PRIVATE
-        src/wps
+    target_include_directories(print-kit-wps PRIVATE src/wps)
+    target_include_directories(print-kit-wps SYSTEM PRIVATE
         ${WPS_SDK_ROOT}/include
         ${WPS_SDK_ROOT}/include/common
         ${WPS_SDK_ROOT}/include/wps

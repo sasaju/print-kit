@@ -92,6 +92,7 @@ mkdir -p \
   "${STAGE_DIR}/usr/bin" \
   "${STAGE_DIR}/usr/share/applications" \
   "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions" \
+  "${STAGE_DIR}/usr/share/file-manager/actions" \
   "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/48x48/apps" \
   "${STAGE_DIR}/usr/share/icons/hicolor/128x128/apps" \
@@ -108,6 +109,11 @@ install -m 0644 "${ROOT_DIR}/packaging/print-kit.desktop" "${STAGE_DIR}/usr/shar
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
 install -m 0644 "${ROOT_DIR}/packaging/print-kit-uos-menu.desktop" "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
+for f in "${ROOT_DIR}"/packaging/file-manager-actions/*.desktop; do
+  bn="$(basename "${f}")"
+  install -m 0644 "${f}" "${STAGE_DIR}/usr/share/file-manager/actions/${bn}"
+  sed -i 's/\r$//' "${STAGE_DIR}/usr/share/file-manager/actions/${bn}"
+done
 install -m 0644 "${ROOT_DIR}/packaging/print-kit.svg" "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
 
 for size in 48 128 256; do
