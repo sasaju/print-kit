@@ -226,7 +226,7 @@ private:
             env.insert("LD_PRELOAD", existing.isEmpty() ? bundled : (bundled + ":" + existing));
             p->setProcessEnvironment(env);
         }
-        p->start(helperPath(), {"--session", mode, lib});
+        p->start(helperPath(), {"--batch-server", mode, lib});
         if (!p->waitForStarted(10000)) {
             errorOut = helperPath() + " 启动失败：" + p->errorString();
             return false;

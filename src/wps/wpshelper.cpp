@@ -200,10 +200,11 @@ int main(int argc, char **argv) {
 
     // Modes:
     //   1) Single-shot: print-kit-wps <wps|et|wpp> <libPath> <sourcePath> <pdfPath> [paperSize]
-    //   2) Session:     print-kit-wps --session <wps|et|wpp> <libPath>
+    //   2) Session:     print-kit-wps --batch-server <wps|et|wpp> <libPath>
+    // Note: Do NOT name this flag "--session" because Qt5 QGuiApplication consumes it for X11 SM.
     bool sessionMode = false;
     QString mode, libPath, sourcePath, pdfPath, paperSize;
-    if (args.size() == 4 && args[1] == "--session") {
+    if (args.size() == 4 && args[1] == "--batch-server") {
         sessionMode = true;
         mode = args[2];
         libPath = args[3];
