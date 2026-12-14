@@ -1,6 +1,7 @@
 #pragma once
 #include "core/model.h"
 #include <QMap>
+#include <QPointer>
 #include <QStringList>
 #include <QWidget>
 #include <functional>
@@ -9,6 +10,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class ProcessMonitorDialog;
 
 class SettingsPage final : public QWidget {
 public:
@@ -19,6 +21,7 @@ public:
     void setPrinters(const QStringList &printers);
     void setPrinterCapabilities(const QString &printerName, const Capabilities &caps, const QString &error = {});
     void refreshPrinterControls();
+    void openProcessMonitor();
 
     bool closeToTray() const;
     int defaultOrder() const;
@@ -56,6 +59,7 @@ private:
     QPushButton *wpsAdvBtn = nullptr;
     QWidget *wpsAdvBox = nullptr;
     QComboBox *wpsModeCombo = nullptr;
+    QPointer<ProcessMonitorDialog> processMonitorDlg;
 
     QStringList knownPrinters;
     QMap<QString, Capabilities> capsCache;

@@ -40,6 +40,8 @@ set(CORE_SOURCES
     src/core/history.cpp
     src/core/printerprefs.h
     src/core/printerprefs.cpp
+    src/core/processmonitor.h
+    src/core/processmonitor.cpp
     src/core/singleinstance.h
     src/core/singleinstance.cpp
 )
@@ -48,6 +50,8 @@ set(UI_SOURCES
     src/ui/widgets.h
     src/ui/historypage.h
     src/ui/historypage.cpp
+    src/ui/processmonitordialog.h
+    src/ui/processmonitordialog.cpp
     src/ui/quickprintdialog.h
     src/ui/quickprintdialog.cpp
     src/ui/settingspage.h
@@ -71,6 +75,9 @@ add_executable(print-kit WIN32
 target_include_directories(print-kit PRIVATE src)
 target_compile_definitions(print-kit PRIVATE PRINT_KIT_VERSION="${PROJECT_VERSION}")
 target_link_libraries(print-kit PRIVATE Qt5::Widgets Qt5::Concurrent Qt5::Network)
+if(WIN32)
+    target_link_libraries(print-kit PRIVATE psapi)
+endif()
 if(PRINT_KIT_HAS_CUPS)
     target_compile_definitions(print-kit PRIVATE PRINT_KIT_USE_CUPS)
     target_include_directories(print-kit PRIVATE ${CUPS_INCLUDE_DIRS} ${CUPS_INCLUDE_DIR})

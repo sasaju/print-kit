@@ -1,7 +1,9 @@
 #include "ui/settingspage.h"
 #include "core/converter.h"
 #include "core/printerprefs.h"
+#include "ui/processmonitordialog.h"
 #include "ui/widgets.h"
+#include <QCoreApplication>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -209,9 +211,20 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     wpsModeCombo->setToolTip(allModeTips);
 
     wpsAdvForm->addRow(wpsModeLabel, wpsModeCombo);
+
+    auto *procBtn = new QPushButton("打开进程管理窗口");
+    procBtn->setCursor(Qt::PointingHandCursor);
+    procBtn->setToolTip("另起小窗口实时监测当前软件及关联 WPS 进程的 CPU、内存占用与总占用情况。");
+    auto *procRow = new QHBoxLayout;
+    procRow->setContentsMargins(0, 0, 0, 0);
+    procRow->addWidget(procBtn, 0);
+    procRow->addStretch();
+    wpsAdvForm->addRow("进程管理", procRow);
+
     wpsAdvBox->hide();
     wpsLay->addWidget(wpsAdvBox);
     connect(wpsAdvBtn, &QPushButton::toggled, wpsAdvBox, &QWidget::setVisible);
+    connect(procBtn, &QPushButton::clicked, this, [this] { openProcessMonitor(); });
     lay->addWidget(wpsGroup);
 
     // Footer
@@ -485,4 +498,15 @@ QString SettingsPage::defaultPdfPaper() const {
 
 int SettingsPage::historyRetentionDays() const {
     return historyDaysCombo->currentData().toInt();
+}
+
+void SettingsPage::openProcessMonitor() {
+    if (!processMonitorDlg) {
+        processMonitorDlg = new ProcessMonitorDialog(nullptr);
+        processMonitorDlg->setAttribute(Qt::WA_DeleteOnClose);
+        connect(qApp, &QCoreApplication::aboutToQuit, processMonitorDlg.data(), &QWidget::close);
+    }
+    processMonitorDlg->show();
+    processMonitorDlg->raise();
+    processMonitorDlg->activateWindow();
 }

@@ -1199,6 +1199,9 @@ void Window::handleCommand(const LaunchCommand &cmd) {
         switchToPage(1);
     } else if (cmd.action == "settings") {
         switchToPage(2);
+    } else if (cmd.action == "processes") {
+        switchToPage(2);
+        if (settingsPage) settingsPage->openProcessMonitor();
     } else if (cmd.action == "about") {
         switchToPage(3);
     } else {

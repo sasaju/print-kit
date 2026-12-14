@@ -87,6 +87,7 @@ LaunchCommand SingleInstance::parseArguments(const QStringList &args) {
             if (arg == "--add") { cmd.action = "add"; continue; }
             if (arg == "--history") { cmd.action = "history"; continue; }
             if (arg == "--settings") { cmd.action = "settings"; continue; }
+            if (arg == "--processes") { cmd.action = "processes"; continue; }
             if (arg == "--about") { cmd.action = "about"; continue; }
             if (arg.startsWith('-')) continue;
         }

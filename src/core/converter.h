@@ -16,6 +16,13 @@ struct WpsConversionTask {
     QString paperSize;
 };
 
+struct ActiveWpsProcess {
+    qint64 helperPid = 0;
+    qint64 wpsPid = 0;
+    QString mode;     // "wps", "et", "wpp"
+    bool resident = false;
+};
+
 class IDocumentConverter {
 public:
     virtual ~IDocumentConverter() = default;
@@ -29,6 +36,7 @@ public:
     static WpsInstanceMode instanceMode();
     static QString instanceModeKey(WpsInstanceMode mode);
     static WpsInstanceMode instanceModeFromKey(const QString &key);
+    static QVector<ActiveWpsProcess> activeProcesses();
     static void shutdownResident();
 
     void toPdf(const QString &source, const QString &pdf, const QString &paperSize = {}) override;

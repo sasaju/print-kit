@@ -26,6 +26,25 @@ constexpr int kResidentRecycleLimit = 30;
 constexpr int kSessionStartTimeoutMs = 90000;
 constexpr int kSessionConvertTimeoutMs = 180000;
 
+QMutex &activeRegistryMutex() {
+    static QMutex m;
+    return m;
+}
+QMap<qint64, ActiveWpsProcess> &activeRegistryMap() {
+    static QMap<qint64, ActiveWpsProcess> m;
+    return m;
+}
+void registerActiveSession(qint64 helperPid, qint64 wpsPid, const QString &mode, bool resident) {
+    if (helperPid <= 0) return;
+    QMutexLocker lk(&activeRegistryMutex());
+    activeRegistryMap().insert(helperPid, {helperPid, wpsPid, mode, resident});
+}
+void unregisterActiveSession(qint64 helperPid) {
+    if (helperPid <= 0) return;
+    QMutexLocker lk(&activeRegistryMutex());
+    activeRegistryMap().remove(helperPid);
+}
+
 QString helperPath() {
     return QCoreApplication::applicationDirPath() + "/print-kit-wps";
 }
@@ -111,8 +130,8 @@ void convertSingleShot(const QString &mode, const QString &lib,
 // Manages one reusable `print-kit-wps --session <mode> <lib>` worker on a single thread.
 class WpsSessionClient {
 public:
-    WpsSessionClient(QString modeName, QString libFile)
-        : mode(std::move(modeName)), lib(std::move(libFile)) {}
+    WpsSessionClient(QString modeName, QString libFile, bool isResident = false)
+        : mode(std::move(modeName)), lib(std::move(libFile)), resident(isResident) {}
     ~WpsSessionClient() { close(); }
 
     bool isRunning() const {
@@ -184,6 +203,8 @@ public:
 
     void close() {
         if (!proc) return;
+        unregisterActiveSession(registeredHelperPid);
+        registeredHelperPid = 0;
         if (proc->state() == QProcess::Running) {
             proc->write("{\"cmd\":\"quit\"}\n");
             proc->closeWriteChannel();
@@ -229,6 +250,9 @@ private:
             errorOut = err.isEmpty() ? "WPS 会话未能就绪" : ("print-kit-wps：" + err.right(1500));
             return false;
         }
+        registeredHelperPid = proc->processId();
+        const qint64 wpsPid = static_cast<qint64>(doc.object().value("wpsPid").toDouble(0));
+        registerActiveSession(registeredHelperPid, wpsPid, mode, resident);
         return true;
     }
 
@@ -261,6 +285,8 @@ private:
     }
 
     void forceKill() {
+        unregisterActiveSession(registeredHelperPid);
+        registeredHelperPid = 0;
         if (proc) {
             killHelperProcessGroup(*proc);
             proc.reset();
@@ -271,6 +297,8 @@ private:
 
     QString mode;
     QString lib;
+    bool resident = false;
+    qint64 registeredHelperPid = 0;
     std::unique_ptr<QProcess> proc;
     QByteArray readBuf;
     int convertedCount = 0;
@@ -360,7 +388,7 @@ protected:
                     const bool libChanged = (sessionLibs.value(mode) != lib);
                     if (!sess || !sess->isRunning() || libChanged || sess->conversionsDone() >= kResidentRecycleLimit) {
                         if (sess) sess->close();
-                        sess.reset(new WpsSessionClient(mode, lib));
+                        sess.reset(new WpsSessionClient(mode, lib, true));
                         sessionLibs.insert(mode, lib);
                         sess->start();
                     }
@@ -369,7 +397,7 @@ protected:
                     } catch (const std::exception &) {
                         // If the resident instance died mid-flight, retry once on a fresh session.
                         if (!sess->isRunning()) {
-                            sess.reset(new WpsSessionClient(mode, lib));
+                            sess.reset(new WpsSessionClient(mode, lib, true));
                             sessionLibs.insert(mode, lib);
                             sess->start();
                             sess->convert(source, pdf, paper);
@@ -438,6 +466,14 @@ QString WpsConverter::instanceModeKey(WpsInstanceMode mode) {
 WpsInstanceMode WpsConverter::instanceMode() {
     const QString raw = QSettings("print-kit", "print-kit").value("wpsMode", "batch").toString();
     return instanceModeFromKey(raw);
+}
+
+QVector<ActiveWpsProcess> WpsConverter::activeProcesses() {
+    QMutexLocker lk(&activeRegistryMutex());
+    QVector<ActiveWpsProcess> list;
+    for (auto it = activeRegistryMap().cbegin(); it != activeRegistryMap().cend(); ++it)
+        list.append(it.value());
+    return list;
 }
 
 void WpsConverter::shutdownResident() {
