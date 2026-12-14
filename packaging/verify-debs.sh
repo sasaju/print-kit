@@ -43,11 +43,24 @@ grep -Fx "Exec=/$prefix/bin/print-kit --quick-print %F" "$entry"
 grep -Fx "Exec=/$prefix/bin/print-kit --add %F" "$entry"
 grep -Fx "Icon=$pkg" "$entry"
 python3 - "$app" "$pkg" "$v" "$arch" <<'PY'
-import json, struct, sys
+import configparser, json, struct, sys
 from pathlib import Path
 
 app, pkg, version, arch = sys.argv[1:]
 root = Path(app)
+menu = root / "entries/deepin/dde-file-manager/oem-menuextensions" / (pkg + ".desktop")
+cfg = configparser.ConfigParser(interpolation=None)
+with menu.open(encoding="utf-8") as stream:
+    cfg.read_file(stream)
+entry = cfg["Desktop Entry"]
+if entry["Actions"] != "QuickPrint;AddToList;" or entry["Icon"] != pkg:
+    sys.exit("Invalid UOS submenu")
+if not {"SingleFile", "MultiFileDirs"} <= set(entry["X-DFM-MenuTypes"].split(";")):
+    sys.exit("Missing single or multi-file menu")
+for action, flag in (("QuickPrint", "--quick-print"), ("AddToList", "--add")):
+    item = cfg["Desktop Action " + action]
+    if item["Exec"] != f"/{app}/files/bin/print-kit {flag} %F" or item["Icon"] != pkg:
+        sys.exit("Invalid UOS menu action: " + action)
 info = json.loads((root / "info").read_text(encoding="utf-8"))
 if (info["appid"], info["version"], info["arch"]) != (pkg, version, [arch]):
     sys.exit("info does not match control")
