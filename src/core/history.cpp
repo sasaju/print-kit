@@ -118,7 +118,7 @@ QString HistoryStore::filePath() {
 }
 
 int HistoryStore::retentionDays() {
-    const int val = QSettings("print-kit", "print-kit").value("historyRetentionDays", 7).toInt();
+    const int val = QSettings().value("historyRetentionDays", 7).toInt();
     return val < 0 ? 7 : val;
 }
 

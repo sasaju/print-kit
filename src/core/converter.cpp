@@ -58,7 +58,7 @@ QStringList libNamesForMode(const QString &mode) {
 QString libraryForMode(const QString &mode) {
     QString overridePath = qEnvironmentVariable("PRINT_KIT_WPS_RPC");
     if (overridePath.isEmpty())
-        overridePath = QSettings("print-kit", "print-kit").value("wpsRpcPath").toString().trimmed();
+        overridePath = QSettings().value("wpsRpcPath").toString().trimmed();
     const QStringList names = libNamesForMode(mode);
     if (!overridePath.isEmpty()) {
         const QFileInfo ov(overridePath);
@@ -464,7 +464,7 @@ QString WpsConverter::instanceModeKey(WpsInstanceMode mode) {
 }
 
 WpsInstanceMode WpsConverter::instanceMode() {
-    const QString raw = QSettings("print-kit", "print-kit").value("wpsMode", "batch").toString();
+    const QString raw = QSettings().value("wpsMode", "batch").toString();
     return instanceModeFromKey(raw);
 }
 

@@ -13,13 +13,17 @@ int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     QApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    const bool isUosStore = QCoreApplication::applicationDirPath().contains("/opt/apps/cn.lifly.printkit/");
+    app.setOrganizationName(isUosStore ? "cn.lifly.printkit" : "print-kit");
+    app.setApplicationName("print-kit");
+    app.setDesktopFileName(isUosStore ? "cn.lifly.printkit" : "print-kit");
+#else
     app.setOrganizationName("print-kit");
     app.setApplicationName("print-kit");
+#endif
     app.setApplicationDisplayName("打印清单");
     app.setApplicationVersion(PRINT_KIT_VERSION);
-#ifdef Q_OS_LINUX
-    app.setDesktopFileName("print-kit");
-#endif
 
     const LaunchCommand cmd = SingleInstance::parseArguments(app.arguments());
 

@@ -10,7 +10,10 @@
 #include <QVBoxLayout>
 
 ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    // Use Qt::Window so Linux/UOS taskbar registers an independent entry when minimized.
+    setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                   Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
+                   Qt::WindowCloseButtonHint);
     setWindowTitle("进程管理 - 打印清单");
     setWindowIcon(QIcon(":/icons/app-icon.png"));
     resize(590, 410);

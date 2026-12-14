@@ -91,6 +91,7 @@ mkdir -p \
   "${STAGE_DIR}/DEBIAN" \
   "${STAGE_DIR}/usr/bin" \
   "${STAGE_DIR}/usr/share/applications" \
+  "${STAGE_DIR}/usr/share/doc/${PKG_NAME}" \
   "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions" \
   "${STAGE_DIR}/usr/share/file-manager/actions" \
   "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
@@ -107,6 +108,10 @@ fi
 
 install -m 0644 "${ROOT_DIR}/packaging/print-kit.desktop" "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 "${ROOT_DIR}/packaging/copyright" "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright"
+install -m 0644 "${ROOT_DIR}/LICENSE" "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/LICENSE"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/LICENSE"
 install -m 0644 "${ROOT_DIR}/packaging/print-kit-uos-menu.desktop" "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 for f in "${ROOT_DIR}"/packaging/file-manager-actions/*.desktop; do

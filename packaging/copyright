@@ -1,0 +1,51 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: print-kit
+Upstream-Contact: sasaju <1289142675@qq.com>
+Source: https://github.com/sasaju/print-kit
+
+Files: *
+Copyright: 2026 lifly.cn (sasaju)
+License: MIT
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+Comment: Third-party open-source components dynamically linked or invoked at runtime:
+ .
+ 1. Qt 5 (QtWidgets, QtGui, QtCore, QtConcurrent, QtNetwork)
+    Copyright (C) The Qt Company Ltd.
+    License: GNU Lesser General Public License v3.0 (LGPL-3.0)
+    Dynamically linked to system shared libraries. Full LGPL-3.0 text is
+    available at /usr/share/common-licenses/LGPL-3 and https://www.qt.io/licensing/.
+ .
+ 2. CUPS (libcups2)
+    Copyright (C) OpenPrinting / Apple Inc.
+    License: Apache License 2.0 with LLVM Exception
+    Dynamically linked to system shared libraries. Full Apache-2.0 text is
+    available at /usr/share/common-licenses/Apache-2.0.
+ .
+ 3. Poppler (poppler-utils: pdfinfo, pdftocairo, pdfunite)
+    Copyright (C) The Poppler Developers
+    License: GNU General Public License v2.0 / v3.0
+    Invoked as external system command-line tools via QProcess.
+ .
+ 4. WPS Office RPC Interface
+    When Kingsoft WPS Office is installed on the host system, the optional
+    helper invokes its public RPC interface dynamically at runtime. No
+    proprietary WPS Office binaries or libraries are redistributed.

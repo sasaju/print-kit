@@ -53,7 +53,9 @@ QuickPrintDialog::QuickPrintDialog(const QStringList &paths,
                                    QWidget *parent)
     : QDialog(parent), capsCache(cachedCaps) {
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    // Use Qt::Window (not Qt::Dialog) so Linux/UOS taskbar registers an entry with minimize/restore/close.
+    setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                   Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint);
     setWindowTitle("快速打印");
     setWindowIcon(QIcon(":/icons/app-icon.png"));
     setMinimumWidth(450);

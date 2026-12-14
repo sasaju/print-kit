@@ -242,22 +242,22 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
 
     connect(closeActionCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
         const bool val = closeToTray();
-        QSettings("print-kit", "print-kit").setValue("closeToTray", val);
+        QSettings().setValue("closeToTray", val);
         if (onCloseToTrayChanged) onCloseToTrayChanged(val);
     });
     connect(defaultOrderCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
         const int idx = defaultOrder();
-        QSettings("print-kit", "print-kit").setValue("defaultOrder", idx);
+        QSettings().setValue("defaultOrder", idx);
         if (onDefaultOrderChanged) onDefaultOrderChanged(idx);
     });
     connect(pdfPaperCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
         const QString val = defaultPdfPaper();
-        QSettings("print-kit", "print-kit").setValue("defaultPdfPaper", val);
+        QSettings().setValue("defaultPdfPaper", val);
         if (onDefaultPdfPaperChanged) onDefaultPdfPaperChanged(val);
     });
     connect(historyDaysCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
         const int days = historyRetentionDays();
-        QSettings("print-kit", "print-kit").setValue("historyRetentionDays", days);
+        QSettings().setValue("historyRetentionDays", days);
         if (onHistoryRetentionChanged) onHistoryRetentionChanged(days);
     });
     connect(refreshPrintersBtn, &QPushButton::clicked, this, [this] {
@@ -281,26 +281,26 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
         if (onPrinterOptionsChanged) onPrinterOptionsChanged(target);
     });
     connect(wpsPathEdit, &QLineEdit::editingFinished, this, [this] {
-        QSettings("print-kit", "print-kit").setValue("wpsRpcPath", wpsPathEdit->text().trimmed());
+        QSettings().setValue("wpsRpcPath", wpsPathEdit->text().trimmed());
         WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
     connect(wpsModeCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
         const QString modeKey = wpsModeCombo->currentData().toString();
-        QSettings("print-kit", "print-kit").setValue("wpsMode", modeKey);
+        QSettings().setValue("wpsMode", modeKey);
         if (modeKey != "resident") WpsConverter::shutdownResident();
     });
     connect(browseBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "选择 WPS office6 目录");
         if (dir.isEmpty()) return;
         wpsPathEdit->setText(dir);
-        QSettings("print-kit", "print-kit").setValue("wpsRpcPath", dir);
+        QSettings().setValue("wpsRpcPath", dir);
         WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
     connect(clearPathBtn, &QPushButton::clicked, this, [this] {
         wpsPathEdit->clear();
-        QSettings("print-kit", "print-kit").remove("wpsRpcPath");
+        QSettings().remove("wpsRpcPath");
         WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
@@ -309,7 +309,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     });
     connect(resetBtn, &QPushButton::clicked, this, [this] {
         WpsConverter::shutdownResident();
-        QSettings("print-kit", "print-kit").clear();
+        QSettings().clear();
         reload();
         setPrinters(knownPrinters);
         if (onCloseToTrayChanged) onCloseToTrayChanged(closeToTray());
@@ -323,7 +323,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
 }
 
 void SettingsPage::reload() {
-    QSettings s("print-kit", "print-kit");
+    QSettings s;
     const bool toTray = s.value("closeToTray", true).toBool();
     const int defOrder = qBound(0, s.value("defaultOrder", 0).toInt(), 1);
     const QString defPaper = s.value("defaultPdfPaper", "").toString();

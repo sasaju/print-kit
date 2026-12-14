@@ -16,25 +16,25 @@ void saveAllOptions(const QMap<QString, QMap<QString, QString>> &all) {
             obj.insert(oit.key(), oit.value());
         root.insert(it.key(), obj);
     }
-    QSettings s("print-kit", "print-kit");
+    QSettings s;
     if (root.isEmpty()) s.remove(kPrinterDefaultsKey);
     else s.setValue(kPrinterDefaultsKey, QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
 }
 } // namespace
 
 QString PrinterPrefs::defaultPrinter() {
-    return QSettings("print-kit", "print-kit").value(kDefaultPrinterKey, "").toString();
+    return QSettings().value(kDefaultPrinterKey, "").toString();
 }
 
 void PrinterPrefs::setDefaultPrinter(const QString &printerName) {
-    QSettings s("print-kit", "print-kit");
+    QSettings s;
     if (printerName.isEmpty()) s.remove(kDefaultPrinterKey);
     else s.setValue(kDefaultPrinterKey, printerName);
 }
 
 QMap<QString, QMap<QString, QString>> PrinterPrefs::loadAllOptions() {
     QMap<QString, QMap<QString, QString>> result;
-    const QString raw = QSettings("print-kit", "print-kit").value(kPrinterDefaultsKey).toString();
+    const QString raw = QSettings().value(kPrinterDefaultsKey).toString();
     if (raw.isEmpty()) return result;
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8(), &err);

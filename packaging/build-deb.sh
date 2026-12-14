@@ -58,6 +58,7 @@ mkdir -p \
   "${STAGE_DIR}/DEBIAN" \
   "${STAGE_DIR}/usr/bin" \
   "${STAGE_DIR}/usr/share/applications" \
+  "${STAGE_DIR}/usr/share/doc/${PKG_NAME}" \
   "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions" \
   "${STAGE_DIR}/usr/share/file-manager/actions" \
   "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps" \
@@ -74,6 +75,10 @@ fi
 
 install -m 0644 /src/packaging/print-kit.desktop "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 /src/packaging/copyright "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/copyright"
+install -m 0644 /src/LICENSE "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/LICENSE"
+sed -i 's/\r$//' "${STAGE_DIR}/usr/share/doc/${PKG_NAME}/LICENSE"
 install -m 0644 /src/packaging/print-kit-uos-menu.desktop "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 sed -i 's/\r$//' "${STAGE_DIR}/usr/share/deepin/dde-file-manager/oem-menuextensions/${PKG_NAME}.desktop"
 for f in /src/packaging/file-manager-actions/*.desktop; do
@@ -141,3 +146,10 @@ dpkg-deb --info "${DEB_FILE}"
 dpkg-deb --contents "${DEB_FILE}"
 echo "==> Built: ${TAR_FILE}"
 tar -tzvf "${TAR_FILE}"
+
+# Also produce the UnionTech UOS App Store compliant DEB reusing the same binaries
+if [ -f "/src/packaging/build-uos-deb.sh" ]; then
+  sed -i 's/\r$//' /src/packaging/build-uos-deb.sh
+  chmod +x /src/packaging/build-uos-deb.sh
+  /src/packaging/build-uos-deb.sh "${VERSION}" "${BUILD_DIR}" "${DEPS}"
+fi

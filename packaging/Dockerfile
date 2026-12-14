@@ -25,5 +25,4 @@ RUN sed -i 's/\r$//' /src/packaging/build-deb.sh \
     && /src/packaging/build-deb.sh "${VERSION}"
 
 FROM scratch AS export
-COPY --from=builder /out/*.deb /
-COPY --from=builder /out/*.tar.gz /
+COPY --from=builder /out/ /
