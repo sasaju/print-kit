@@ -17,18 +17,16 @@ echo "==> Building ${PKG_NAME} ${VERSION} (target: arm64, host: ${HOST_ARCH})"
 rm -rf "${BUILD_DIR}" "${STAGE_DIR}" "${TAR_STAGE}" "${OUT_DIR}"
 mkdir -p "${BUILD_DIR}" "${OUT_DIR}" "${TAR_STAGE}"
 
-# Fetch WPS RPC SDK headers if not already checked out
-if [ ! -f "${SDK_DIR}/include/wps/wpsapi.h" ]; then
-  echo "==> Cloning wpsrpc-sdk headers..."
-  git clone --depth 1 https://github.com/timxx/wpsrpc-sdk.git "${SDK_DIR}" \
-    || git clone --depth 1 https://gh-proxy.com/https://github.com/timxx/wpsrpc-sdk.git "${SDK_DIR}" \
-    || echo "==> Warning: failed to clone wpsrpc-sdk, building without print-kit-wps"
+SDK_REV=4c24464a9c0189443108be0996ee1cc4ad6545dd
+if [ ! -d "${SDK_DIR}/.git" ]; then
+  git init "${SDK_DIR}"
 fi
-
-CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DPRINT_KIT_VERSION_OVERRIDE="${VERSION}")
-if [ -f "${SDK_DIR}/include/wps/wpsapi.h" ]; then
-  CMAKE_ARGS+=(-DWPS_SDK_ROOT="${SDK_DIR}")
+if ! git -C "${SDK_DIR}" cat-file -e "${SDK_REV}^{commit}" 2>/dev/null; then
+  git -C "${SDK_DIR}" fetch --depth 1 https://github.com/timxx/wpsrpc-sdk.git "${SDK_REV}"
 fi
+git -C "${SDK_DIR}" checkout --detach "${SDK_REV}"
+test -f "${SDK_DIR}/include/wps/wpsapi.h"
+CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DPRINT_KIT_VERSION_OVERRIDE="${VERSION}" -DWPS_SDK_ROOT="${SDK_DIR}")
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -81,6 +79,7 @@ cd "${BUILD_DIR}"
 cmake "${CMAKE_ARGS[@]}" "${ROOT_DIR}"
 cmake --build "${BUILD_DIR}" -- -j"$(nproc)"
 
+test -x "${BUILD_DIR}/print-kit-wps"
 "${STRIP_BIN}" --strip-unneeded "${BUILD_DIR}/print-kit"
 if [ -f "${BUILD_DIR}/print-kit-wps" ]; then
   "${STRIP_BIN}" --strip-unneeded "${BUILD_DIR}/print-kit-wps"
@@ -136,6 +135,7 @@ Section: utils
 Priority: optional
 Architecture: arm64
 Installed-Size: ${INSTALLED_SIZE}
+Conflicts: cn.lifly.printkit
 Depends: libc6 (>= 2.28), libcups2 (>= 2.2), libqt5concurrent5 (>= 5.11.3), libqt5core5a (>= 5.11.3), libqt5gui5 (>= 5.11.3), libqt5network5 (>= 5.11.3), libqt5widgets5 (>= 5.11.3), libstdc++6 (>= 5.2), poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Description: 打印清单 - 批量文档打印与 PDF 合并工具

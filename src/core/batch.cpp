@@ -4,6 +4,7 @@
 #include <QSaveFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QDir>
 #ifdef Q_OS_LINUX
@@ -37,7 +38,8 @@ static bool paperDimensionsPt(const QString &paperSize, int &w, int &h) {
 }
 
 QByteArray runTool(const QString &program, const QStringList &args, int timeout,
-                   const QMap<QString, QString> &extraEnv) {
+                   const QMap<QString, QString> &extraEnv, const RunState *state) {
+    if (state) state->check();
     QProcess proc;
     const bool isWpsHelper = program.endsWith("/print-kit-wps") || program.endsWith("\\print-kit-wps");
     if (!isWpsHelper || !extraEnv.isEmpty()) {
@@ -52,7 +54,11 @@ QByteArray runTool(const QString &program, const QStringList &args, int timeout,
     }
     proc.start(program, args);
     if (!proc.waitForStarted()) throw Failure(program + " 启动失败：" + proc.errorString());
-    if (!proc.waitForFinished(timeout)) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (!proc.waitForFinished(state ? 150 : timeout)) {
+        if (proc.state() == QProcess::NotRunning) break;
+        if (state && !state->stop.load() && elapsed.elapsed() < timeout) continue;
 #ifdef Q_OS_LINUX
         // The WPS helper creates a private session before starting its RPC child.
         const auto pid = static_cast<pid_t>(proc.processId());
@@ -61,6 +67,7 @@ QByteArray runTool(const QString &program, const QStringList &args, int timeout,
 #endif
         proc.kill();
         proc.waitForFinished();
+        if (state) state->check();
         throw Failure(program + " 处理超时");
     }
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
@@ -75,18 +82,14 @@ QByteArray runTool(const QString &program, const QStringList &args, int timeout,
 
 struct PdfInfo {
     int pages = 0;
-    bool landscape = false;
 };
 
-static PdfInfo inspectPdf(const QString &path) {
-    const auto output = QString::fromLatin1(runTool("pdfinfo", {path}));
+static PdfInfo inspectPdf(const QString &path, const RunState &state) {
+    const auto output = QString::fromLatin1(runTool("pdfinfo", {path}, 180000, {}, &state));
     const auto pagesMatch = QRegularExpression("(?m)^Pages:[ \\t]+(\\d+)").match(output);
     PdfInfo info;
     info.pages = pagesMatch.captured(1).toInt();
     if (info.pages < 1) throw Failure("无法读取 PDF 页数");
-    const auto sizeMatch = QRegularExpression("(?m)^Page size:[ \\t]+([\\d.]+)[ \\t]*x[ \\t]*([\\d.]+)").match(output);
-    if (sizeMatch.hasMatch())
-        info.landscape = sizeMatch.captured(1).toDouble() > sizeMatch.captured(2).toDouble();
     return info;
 }
 
@@ -113,9 +116,9 @@ static QVector<Span> ranges(const QString &input, int count) {
     return spans;
 }
 
-static QString join(const QStringList &parts, const QString &out) {
+static QString join(const QStringList &parts, const QString &out, const RunState &state) {
     if (parts.size() == 1) return parts.first();
-    runTool("pdfunite", QStringList(parts) << out);
+    runTool("pdfunite", QStringList(parts) << out, 180000, {}, &state);
     return out;
 }
 
@@ -132,7 +135,48 @@ static void savePdf(const QString &path, const QString &destination) {
     if (!output.commit()) throw Failure(output.errorString());
 }
 
+QString batchSummary(const Batch &batch) {
+    const auto &s = *batch.state;
+    qint64 pages = 0, sheets = 0, copies = 0;
+    int files = 0;
+    bool known = true;
+    for (int i = 0; i < batch.files.size(); ++i) {
+        const int n = batch.ticket.copies - s.submitted.at(i);
+        if (!n) continue;
+        ++files;
+        copies += n;
+        const qint64 p = s.pages.at(i);
+        pages += p * n;
+        const auto &opts = batch.files[i].options;
+        const QString sides = opts.value("sides", opts.value("Duplex")).toLower();
+        const bool duplex = sides.startsWith("two-sided") || sides.startsWith("duplex");
+        if (!duplex && sides != "none" && sides != "one-sided" && sides != "simplex") known = false;
+        sheets += (duplex ? (p + 1) / 2 : p) * n;
+    }
+    QString result = QString("待提交 %1 个文件，共 %2 页（已计入份数）").arg(files).arg(pages);
+    if (files && copies == qint64(files) * batch.ticket.copies)
+        result += QString("，每个文件 %1 份").arg(batch.ticket.copies);
+    QStringList targets;
+    for (int i = 0; i < batch.files.size(); ++i) {
+        if (s.submitted.at(i) >= batch.ticket.copies) continue;
+        const auto name = batch.files[i].printer;
+        if (!name.isEmpty() && !targets.contains(name)) targets << name;
+    }
+    if (!targets.isEmpty()) result.prepend(targets.join("、") + "\n");
+    return result + (known ? QString("\n预计用纸 %1 张（按每份文件独立起纸估算）").arg(sheets)
+                           : QString("\n部分设备单双面设置未知，按单面最多约 %1 张").arg(pages));
+}
+
 void runBatch(const Batch &batch, const Status &status) {
+    struct Guard {
+        Guard() { ++activeBatches(); }
+        ~Guard() { --activeBatches(); }
+    } guard;
+    auto &state = *batch.state;
+    state.submitted.resize(batch.files.size());
+    state.jobs.resize(batch.files.size());
+    state.pages.resize(batch.files.size());
+    state.check();
     if (batch.files.isEmpty()) throw Failure("队列为空");
     QTemporaryDir temp;
     if (!temp.isValid()) throw Failure("无法创建私有临时目录");
@@ -145,6 +189,8 @@ void runBatch(const Batch &batch, const Status &status) {
     // can convert same-type Office files serially in a single WPS session per type.
     QVector<WpsConversionTask> officeTasks;
     for (int i = 0; i < batch.files.size(); ++i) {
+        state.check();
+        if (!saving && state.submitted[i] >= batch.ticket.copies) continue;
         const auto &entry = batch.files[i];
         const QFileInfo info(entry.path);
         if (!info.isFile() || !info.isReadable()) {
@@ -172,6 +218,7 @@ void runBatch(const Batch &batch, const Status &status) {
         int currentRow = officeTasks.first().row;
         try {
             converter.convertBatch(officeTasks, [&](int row) {
+                state.check();
                 currentRow = row;
                 status(row, "正在转换");
             });
@@ -186,6 +233,11 @@ void runBatch(const Batch &batch, const Status &status) {
 
     qint64 expected = 0;
     for (int i = 0; i < batch.files.size(); ++i) {
+        state.check();
+        if (!saving && state.submitted[i] >= batch.ticket.copies) {
+            prepared << QString();
+            continue;
+        }
         const auto &entry = batch.files[i];
         const QFileInfo info(entry.path);
         try {
@@ -201,22 +253,26 @@ void runBatch(const Batch &batch, const Status &status) {
                 pdf = converted.value(cacheKey);
             }
             status(i, "正在准备");
-            const PdfInfo pdfInfo = inspectPdf(pdf);
+            const PdfInfo pdfInfo = inspectPdf(pdf, state);
             const auto spans = ranges(entry.range, pdfInfo.pages);
-            for (const auto &span : spans) expected += (span.second - span.first + 1);
+            int pages = 0;
+            for (const auto &span : spans) pages += span.second - span.first + 1;
+            state.pages[i] = pages;
+            expected += pages;
             const bool hasRange = !entry.range.trimmed().isEmpty();
             int paperW = 0, paperH = 0;
-            const bool hasPaperDims = paperDimensionsPt(targetPaper, paperW, paperH);
+            const QString rescalePaper = (!saving && isPpt && targetPaper.isEmpty())
+                ? QStringLiteral("A4") : targetPaper;
+            const bool hasPaperDims = paperDimensionsPt(rescalePaper, paperW, paperH);
             const bool needRescale = hasPaperDims && (isPpt || (saving && isPdf));
-            if (needRescale && pdfInfo.landscape) std::swap(paperW, paperH);
-
-            if ((saving && (batch.files.size() > 1 || hasRange || needRescale)) ||
-                (!saving && (hasRange || needRescale))) {
+            if (hasRange || needRescale) {
                 QStringList parts;
                 for (auto span : spans) {
+                    state.check();
                     const QString part = prefix + "-" + QString::number(span.first) + ".pdf";
                     QStringList cairoArgs = {"-pdf"};
                     if (needRescale) {
+                        // Poppler swaps the portrait paper dimensions for each landscape page.
                         cairoArgs << "-paperw" << QString::number(paperW)
                                   << "-paperh" << QString::number(paperH) << "-expand";
                     } else {
@@ -224,24 +280,28 @@ void runBatch(const Batch &batch, const Status &status) {
                     }
                     cairoArgs << "-f" << QString::number(span.first)
                               << "-l" << QString::number(span.second) << pdf << part;
-                    runTool("pdftocairo", cairoArgs);
+                    runTool("pdftocairo", cairoArgs, 180000, {}, &state);
                     parts << part;
                 }
-                pdf = join(parts, prefix + "-pages.pdf");
+                pdf = join(parts, prefix + "-pages.pdf", state);
             }
             prepared << pdf;
-            status(i, "已准备");
+            status(i, QString("已准备 · %1 页").arg(pages));
         } catch (const std::exception &e) {
             status(i, "准备失败");
             throw Failure(info.fileName() + "：" + QString::fromUtf8(e.what()));
         }
     }
+    state.check();
     if (!saving) {
+        if (state.confirm && !state.confirm(batchSummary(batch))) throw Failure("已取消打印");
+        state.check();
         submitBatch(prepared, batch, status);
         return;
     }
-    const QString merged = join(prepared, temp.filePath("merged.pdf"));
-    if (inspectPdf(merged).pages != expected) throw Failure("合并结果页数不符");
+    const QString merged = join(prepared, temp.filePath("merged.pdf"), state);
+    if (inspectPdf(merged, state).pages != expected) throw Failure("合并结果页数不符");
+    state.check();
     savePdf(merged, batch.destination);
     for (int i = 0; i < prepared.size(); ++i) status(i, "已保存");
 }

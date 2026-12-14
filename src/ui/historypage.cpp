@@ -62,7 +62,9 @@ QString recordFilesSummary(const HistoryRecord &r) {
 }
 
 QString recordTargetSummary(const HistoryRecord &r) {
-    if (!r.success) return "失败";
+    if (r.uncertain) return "需核对";
+    if (r.partial()) return "部分提交";
+    if (!r.success) return r.error.contains("取消") ? "已取消" : "失败";
     if (r.mode == "merge_pdf") return "合并 PDF";
     QStringList printers;
     for (const auto &f : r.files) {
@@ -319,7 +321,7 @@ void HistoryPage::showDetail(const QString &id) {
     detailTitle->setText(title);
 
     if (!r->success) {
-        detailStatusBadge->setText("失败");
+        detailStatusBadge->setText(recordTargetSummary(*r));
         detailStatusBadge->setObjectName("badgeError");
     } else if (r->mode == "merge_pdf") {
         detailStatusBadge->setText("已保存");
@@ -360,11 +362,15 @@ void HistoryPage::showDetail(const QString &id) {
 
     filesTree->clear();
     int existingCount = 0;
+    int pendingCount = 0;
     for (const auto &f : r->files) {
         const bool exists = QFileInfo::exists(f.path);
         if (exists) ++existingCount;
+        if (exists && f.submitted < r->copies) ++pendingCount;
         const QString rangeStr = f.range.trimmed().isEmpty() ? "全部" : f.range;
-        const QString cfgStr = f.summary.isEmpty() ? "默认" : f.summary;
+        QString cfgStr = f.summary.isEmpty() ? "默认" : f.summary;
+        if (f.pages) cfgStr += QString(" · %1 页").arg(f.pages);
+        if (!f.jobs.isEmpty()) cfgStr += QString(" · 已提交 %1 份 %2").arg(f.submitted).arg(f.jobs.join(", "));
         auto *item = new QTreeWidgetItem(filesTree, {f.name, rangeStr, cfgStr});
         item->setToolTip(0, exists ? f.path : (f.path + "\n（文件已移动或删除）"));
         item->setToolTip(1, rangeStr);
@@ -380,6 +386,11 @@ void HistoryPage::showDetail(const QString &id) {
     const bool canOpenDest = (r->mode == "merge_pdf" && !r->destination.isEmpty() &&
                               QFileInfo(r->destination).dir().exists());
     openFolderBtn->setVisible(canOpenDest);
-    reloadBtn->setEnabled(existingCount > 0);
-    reloadBtn->setText(existingCount > 0 ? "载入到打印队列" : "原文件均已不存在");
+    if (r->partial()) {
+        reloadBtn->setEnabled(pendingCount > 0);
+        reloadBtn->setText(pendingCount > 0 ? "载入未提交份数" : "无可重试文件");
+    } else {
+        reloadBtn->setEnabled(existingCount > 0);
+        reloadBtn->setText(existingCount > 0 ? "载入到打印队列" : "原文件均已不存在");
+    }
 }

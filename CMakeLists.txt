@@ -32,6 +32,9 @@ endif()
 
 set(CORE_SOURCES
     src/core/model.h
+    src/core/dispatch.cpp
+    src/core/dispatch.h
+    src/ui/task.h
     src/core/batch.cpp
     src/core/converter.h
     src/core/converter.cpp
@@ -89,6 +92,18 @@ elseif(MINGW)
     target_compile_options(print-kit PRIVATE -finput-charset=UTF-8 -fexec-charset=UTF-8)
 endif()
 install(TARGETS print-kit RUNTIME DESTINATION bin)
+
+option(PRINT_KIT_TESTS "Build tests (requires Poppler CLI tools)" OFF)
+if(PRINT_KIT_TESTS)
+    enable_testing()
+    add_executable(print-kit-tests tests/core_tests.cpp src/core/dispatch.cpp
+        src/core/history.cpp src/core/singleinstance.cpp src/core/converter.cpp
+        src/core/batch.cpp src/core/cupsmanager.cpp)
+    target_include_directories(print-kit-tests PRIVATE src)
+    target_link_libraries(print-kit-tests PRIVATE Qt5::Widgets Qt5::Network)
+    add_test(NAME print-kit-core COMMAND print-kit-tests)
+    set_tests_properties(print-kit-core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 
 set(WPS_SDK_ROOT "" CACHE PATH "WPS RPC SDK root containing include/wps/wpsapi.h")
 if(WPS_SDK_ROOT AND UNIX)

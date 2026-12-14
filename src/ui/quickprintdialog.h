@@ -46,6 +46,7 @@ private:
     void rebuildDriverOptions(const QString &printerName);
     void updateUiState();
     void startPrint();
+    void launch(Batch &batch);
 
     QStringList validFiles;
     QStringList skippedNotes;
@@ -87,6 +88,8 @@ private:
     QSet<QString> capsLoading;
     QFutureWatcher<QString> work;
     HistoryRecord pendingRecord;
+    Batch previous;
+    bool retrying = false;
     bool busy = false;
     bool refreshingPrinters = false;
     int refreshGen = 0;

@@ -1,3 +1,4 @@
+#include "core/model.h"
 #include "core/processmonitor.h"
 #include "core/converter.h"
 #include <QCoreApplication>
@@ -28,7 +29,6 @@ struct RawProc {
     qint64 ppid = 0;
     uid_t uid = 0;
     QString comm;
-    QByteArray cmdline;
     quint64 cpuTicks = 0;
     double memoryMb = 0.0;
 };
@@ -58,18 +58,9 @@ bool readProcInfo(qint64 pid, RawProc &out, double pageSizeMb) {
     const qint64 rssPages = fields.at(21).toLongLong();
     out.memoryMb = rssPages > 0 ? (static_cast<double>(rssPages) * pageSizeMb) : 0.0;
 
-    QFile cmdFile(procDir + "/cmdline");
-    if (cmdFile.open(QIODevice::ReadOnly))
-        out.cmdline = cmdFile.readAll();
     return true;
 }
 
-bool isDedicatedWpsCmdline(const QByteArray &raw) {
-    if (raw.isEmpty()) return false;
-    return raw.contains("-rpcserverport=") ||
-           (raw.contains("-shield") && raw.contains("-multiply")) ||
-           raw.contains("-automation");
-}
 
 QString guessRoleFromProc(const RawProc &p, qint64 selfPid,
                           const QMap<qint64, QString> &knownRoles) {
@@ -114,7 +105,7 @@ ProcessSnapshot ProcessMonitor::sample() {
         allProcs.insert(pid, rp);
     }
 
-    // Build set of relevant root PIDs: self + registered active WPS sessions + dedicated RPC WPS instances.
+    // Build set of relevant root PIDs: self + registered active WPS sessions.
     QSet<qint64> rootPids;
     rootPids.insert(selfPid);
 
@@ -124,22 +115,14 @@ ProcessSnapshot ProcessMonitor::sample() {
         if (act.helperPid > 1) {
             rootPids.insert(act.helperPid);
             knownRoles.insert(act.helperPid, act.resident ? "WPS 会话助手（常驻）" : "WPS 会话助手");
-            removablePids.insert(act.helperPid);
+            if (act.resident) removablePids.insert(act.helperPid);
         }
         if (act.wpsPid > 1) {
             rootPids.insert(act.wpsPid);
             knownRoles.insert(act.wpsPid, appRoleName(act.mode, act.resident));
-            removablePids.insert(act.wpsPid);
+            if (act.resident) removablePids.insert(act.wpsPid);
         }
     }
-    for (auto it = allProcs.cbegin(); it != allProcs.cend(); ++it) {
-        const RawProc &rp = it.value();
-        if (isDedicatedWpsCmdline(rp.cmdline)) {
-            rootPids.insert(rp.pid);
-            removablePids.insert(rp.pid);
-        }
-    }
-
     // Include all descendants of any root PID.
     QSet<qint64> selected = rootPids;
     bool expanded = true;
@@ -182,6 +165,7 @@ ProcessSnapshot ProcessMonitor::sample() {
     }
 
     std::sort(snap.items.begin(), snap.items.end(), [selfPid](const ProcessInfo &a, const ProcessInfo &b) {
+        if (a.pid == b.pid) return false;
         if (a.pid == selfPid) return true;
         if (b.pid == selfPid) return false;
         if (a.memoryMb != b.memoryMb) return a.memoryMb > b.memoryMb;
@@ -232,38 +216,8 @@ ProcessSnapshot ProcessMonitor::sample() {
 }
 
 int ProcessMonitor::cleanupWpsProcesses() {
+    // Only the session owner can safely shut down an RPC helper.
+    if (activeBatches().load() != 0) return 0;
     WpsConverter::shutdownResident();
-    int cleaned = 0;
-#ifdef Q_OS_LINUX
-    const uid_t myUid = ::geteuid();
-    const double pageSizeMb = static_cast<double>(::sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
-    QVector<pid_t> targets;
-    const QStringList entries = QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QString &name : entries) {
-        bool ok = false;
-        const qint64 pid = name.toLongLong(&ok);
-        if (!ok || pid <= 1) continue;
-        RawProc rp;
-        if (!readProcInfo(pid, rp, pageSizeMb)) continue;
-        if (rp.uid != myUid) continue;
-        if (isDedicatedWpsCmdline(rp.cmdline))
-            targets.append(static_cast<pid_t>(pid));
-    }
-    for (pid_t p : targets) {
-        if (kill(p, SIGTERM) == 0) ++cleaned;
-    }
-    if (!targets.isEmpty()) {
-        for (int i = 0; i < 12; ++i) {
-            bool anyAlive = false;
-            for (pid_t p : targets)
-                if (kill(p, 0) == 0) { anyAlive = true; break; }
-            if (!anyAlive) break;
-            usleep(100000);
-        }
-        for (pid_t p : targets) {
-            if (kill(p, 0) == 0) kill(p, SIGKILL);
-        }
-    }
-#endif
-    return cleaned;
+    return 1;
 }

@@ -1,3 +1,4 @@
+#include "ui/task.h"
 #include "ui/quickprintdialog.h"
 #include "core/printerprefs.h"
 #include "ui/widgets.h"
@@ -257,18 +258,24 @@ QuickPrintDialog::QuickPrintDialog(const QStringList &paths,
         emit openInMainWindowRequested(transfer);
         accept();
     });
-    connect(cancelBtn, &QPushButton::clicked, this, [this] { reject(); });
+    connect(cancelBtn, &QPushButton::clicked, this, [this] {
+        if (!busy) { reject(); return; }
+        previous.state->stop.store(true);
+        cancelBtn->setEnabled(false);
+        statusLabel->setText("正在取消，等待当前操作结束…");
+    });
     connect(printBtn, &QPushButton::clicked, this, [this] { startPrint(); });
 
     connect(&work, &QFutureWatcher<QString>::finished, this, [this] {
         busy = false;
         progressBar->hide();
         const QString error = work.result();
-        pendingRecord.timestamp = QDateTime::currentDateTime();
-        pendingRecord.success = error.isEmpty();
-        pendingRecord.error = error;
-        HistoryStore::append(pendingRecord);
+        pendingRecord.finish(*previous.state, error);
+        retrying = pendingRecord.partial() || pendingRecord.uncertain;
+        bool saved = false;
+        HistoryStore::append(pendingRecord, &saved);
         emit historyUpdated();
+        if (!saved) ui::warnHistory(this);
 
         if (error.isEmpty()) {
             const QString summary = isMergePdfMode()
@@ -282,7 +289,8 @@ QuickPrintDialog::QuickPrintDialog(const QStringList &paths,
             statusLabel->setText("任务中止：" + error);
             statusLabel->show();
             updateUiState();
-            QMessageBox::warning(this, "任务中止", error);
+            QMessageBox::warning(this, "任务中止", error + (retrying ?
+                "\n请先核对系统打印队列。重试将跳过已确认提交的份数。" : ""));
         }
     });
 
@@ -302,6 +310,7 @@ void QuickPrintDialog::setFiles(const QStringList &paths) {
     skippedNotes.clear();
     fileListWidget->clear();
 
+    QSet<QString> seen;
     const QStringList &supported = ui::supportedExtensions();
     for (const QString &p : paths) {
         QFileInfo f(p);
@@ -315,6 +324,11 @@ void QuickPrintDialog::setFiles(const QStringList &paths) {
                 skippedNotes << (f.fileName() + "：不支持此文件格式");
             continue;
         }
+        if (seen.contains(f.canonicalFilePath())) {
+            skippedNotes << (f.fileName() + "：重复文件已跳过");
+            continue;
+        }
+        seen.insert(f.canonicalFilePath());
         validFiles << f.absoluteFilePath();
         auto *item = new QListWidgetItem(f.fileName(), fileListWidget);
         item->setToolTip(f.absoluteFilePath());
@@ -490,7 +504,20 @@ void QuickPrintDialog::updateUiState() {
     pdfBox->setEnabled(!busy && !refreshingPrinters);
     rangeEdit->setEnabled(!busy && hasFiles);
     openMainBtn->setEnabled(!busy);
-    cancelBtn->setEnabled(!busy);
+    cancelBtn->setEnabled(!busy || !previous.state->stop.load());
+    cancelBtn->setText(busy ? "取消任务" : "关闭");
+    if (retrying) {
+        devices->setEnabled(false);
+        refreshBtn->setEnabled(false);
+        printBox->setEnabled(false);
+        pdfBox->setEnabled(false);
+        rangeEdit->setEnabled(false);
+        openMainBtn->setEnabled(false);
+        pickFilesBtn->setEnabled(false);
+        printBtn->setText("重试未提交份数");
+        printBtn->setEnabled(!busy);
+        return;
+    }
     pickFilesBtn->setEnabled(!busy);
 
     if (refreshingPrinters) {
@@ -545,6 +572,13 @@ void QuickPrintDialog::startPrint() {
     const bool saving = isMergePdfMode();
     const QString pageRange = rangeEdit->text().trimmed();
 
+    if (retrying) {
+        if (!ui::checkSources(this, pendingRecord)) return;
+        previous.state->stop.store(false);
+        previous.state->uncertain = false;
+        launch(previous);
+        return;
+    }
     Batch b;
     pendingRecord = HistoryRecord();
     pendingRecord.mode = saving ? "merge_pdf" : "print";
@@ -615,8 +649,10 @@ void QuickPrintDialog::startPrint() {
         QString paperSize;
         if (const Option *mediaOpt = findRoleOption(caps, "media")) {
             const QString raw = opts.value(mediaOpt->key);
-            paperSize = normalizePaperSize(raw);
-            if (paperSize.isEmpty()) paperSize = normalizePaperSize(optionChoiceLabel(*mediaOpt, raw));
+            if (raw != autoMediaValue()) {
+                paperSize = normalizePaperSize(raw);
+                if (paperSize.isEmpty()) paperSize = normalizePaperSize(optionChoiceLabel(*mediaOpt, raw));
+            }
         }
 
         b.ticket.printer = printerName;
@@ -647,6 +683,14 @@ void QuickPrintDialog::startPrint() {
         }
     }
 
+    previous = b;
+    launch(previous);
+}
+
+void QuickPrintDialog::launch(Batch &b) {
+    const bool saving = !b.destination.isEmpty();
+    pendingRecord.capture(b);
+    ui::configureTask(this, b);
     busy = true;
     updateUiState();
     statusLabel->setText(saving ? "正在准备合并…" : "正在准备打印…");
@@ -663,14 +707,7 @@ void QuickPrintDialog::startPrint() {
                     const QString fname = (row >= 0 && row < b.files.size())
                         ? QFileInfo(b.files[row].path).fileName() : QString();
                     statusLabel->setText(fname.isEmpty() ? s : (fname + " · " + s));
-                    if (s == "已准备") progressBar->setValue(row + 1);
-                    if (s.startsWith("已提交 ")) {
-                        for (const QString &part : s.mid(4).split(',')) {
-                            const QString jid = part.trimmed();
-                            if (!jid.isEmpty() && !pendingRecord.jobIds.contains(jid))
-                                pendingRecord.jobIds << jid;
-                        }
-                    }
+                    if (s.startsWith("已准备")) progressBar->setValue(row + 1);
                 }, Qt::QueuedConnection);
             });
             return QString();

@@ -18,7 +18,7 @@ stages:
         commands:
           - sed -i 's/\r$//' packaging/build-gitee-arm64.sh
           - chmod +x packaging/build-gitee-arm64.sh
-          - bash packaging/build-gitee-arm64.sh 0.1.0
+          - bash packaging/build-gitee-arm64.sh
         artifacts:
           - name: BUILD_ARTIFACT
             path:

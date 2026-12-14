@@ -41,6 +41,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: timxx/wpsrpc-sdk
+          ref: 4c24464a9c0189443108be0996ee1cc4ad6545dd
           path: .wpsrpc-sdk
 
       - name: Determine package version and release mode
@@ -95,6 +96,14 @@ jobs:
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "Package version: ${VERSION} | Release: ${SHOULD_RELEASE} | Next version: ${NEXT_VERSION}"
 
+      - name: Test queue, printing and PDF processing
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev libcups2-dev poppler-utils desktop-file-utils
+          cmake -S . -B build-ci -DPRINT_KIT_TESTS=ON
+          cmake --build build-ci --parallel 2
+          ctest --test-dir build-ci --output-on-failure
+
       - name: Set up QEMU (arm64)
         uses: docker/setup-qemu-action@v3
         with:
@@ -121,6 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh dist/
+          bash packaging/verify-debs.sh dist "${{ steps.ver.outputs.version }}" arm64
           for deb in dist/*.deb; do
             echo "=== Inspecting ${deb} ==="
             dpkg-deb --info "${deb}"

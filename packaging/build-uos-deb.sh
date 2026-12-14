@@ -51,6 +51,8 @@ if [ ! -x "${BUILD_DIR}/print-kit" ]; then
   fi
 fi
 
+test -x "${BUILD_DIR}/print-kit-wps" || { echo "Missing print-kit-wps" >&2; exit 1; }
+
 # Compute shared library dependencies if not supplied
 DEPS="${DEPS_OVERRIDE}"
 if [ -z "${DEPS}" ]; then
@@ -151,12 +153,13 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
+Conflicts: print-kit
 Depends: ${DEPS}, poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Homepage: https://github.com/sasaju/print-kit
 Description: 打印清单 - 批量文档打印与 PDF 合并工具
  适用于统信 UOS 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、
- PPT、WPS 与 PDF 拖入队列，按整套或按文件顺序批量打印、右键快速打印、
+ PPT、WPS 与 PDF 拖入队列，按整套或按文件顺序批量打印、打开方式快速打印、
  合并另存为 PDF 及打印记录管理。
 EOF
 

@@ -1,3 +1,5 @@
+#include "ui/task.h"
+#include <QTimer>
 #include "ui/window.h"
 #include "ui/aboutpage.h"
 #include "ui/historypage.h"
@@ -38,7 +40,8 @@ enum ItemRole {
     RoleMedia = Qt::UserRole + 2,
     RoleColor = Qt::UserRole + 3,
     RoleSides = Qt::UserRole + 4,
-    RolePdfPaper = Qt::UserRole + 5
+    RolePdfPaper = Qt::UserRole + 5,
+    RoleOptions, RoleSubmitted, RoleJobs
 };
 
 QString pdfPaperLabel(const QString &value) {
@@ -202,28 +205,54 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
     connect(&work, &QFutureWatcher<QString>::finished, this, [this] {
         busy = false; progress->hide();
         const QString error = work.result();
-        pendingRecord.timestamp = QDateTime::currentDateTime();
-        pendingRecord.success = error.isEmpty();
-        pendingRecord.error = error;
-        historyPage->setRecords(HistoryStore::append(pendingRecord));
-
+        pendingRecord.finish(*task, error);
+        bool saved = false;
+        historyPage->setRecords(HistoryStore::append(pendingRecord, &saved));
+        uncertain = task->uncertain;
         if (error.isEmpty()) {
-            // Submitted job is now archived in HistoryPage; clear queue for the next batch.
             queue->clear();
+        } else if (pendingRecord.partial()) {
+            for (int i = pendingRecord.files.size() - 1; i >= 0; --i) {
+                const auto &f = pendingRecord.files.at(i);
+                if (f.submitted >= pendingRecord.copies) {
+                    delete queue->takeTopLevelItem(i);
+                    continue;
+                }
+                auto *item = queue->topLevelItem(i);
+                item->setData(0, RoleSubmitted, f.submitted);
+                item->setData(0, RoleJobs, f.jobs);
+                item->setText(3, QString("还需 %1 份").arg(pendingRecord.copies - f.submitted));
+            }
         }
+        persistQueue();
         syncSelectionControls(); updateActions();
+        if (!saved) ui::warnHistory(this);
+        const QString detail = error + (pendingRecord.partial() ? "\n队列仅保留未提交的份数。" : "")
+            + (uncertain ? "\n本次作业状态不确定，请先核对系统打印队列。" : "");
         const QString summary = error.isEmpty()
-            ? (pendingRecord.mode == "merge_pdf" ? "合并 PDF 已保存，并记入打印记录"
-                                                 : "本批任务已提交，并记入打印记录")
-            : ("任务中止：" + error);
+            ? QString(pendingRecord.mode == "merge_pdf" ? "合并 PDF 已保存" : "本批任务已提交")
+                + (saved ? "，并记入打印记录" : "，记录未保存")
+            : ("任务中止：" + detail);
         statusBar()->showMessage(summary);
         if (!error.isEmpty()) {
-            if (isVisible()) QMessageBox::warning(this, "任务中止", error);
+            if (isVisible()) QMessageBox::warning(this, "任务中止", detail);
             else tray->showMessage("打印清单", summary, QSystemTrayIcon::Warning);
         }
-        if (exiting) qApp->quit();
+        if (exiting && !activeQuickDialogs) qApp->quit();
     });
 
+    auto *draftTimer = new QTimer(this);
+    draftTimer->setSingleShot(true);
+    auto dirty = [draftTimer] { draftTimer->start(350); };
+    connect(queue->model(), &QAbstractItemModel::dataChanged, this, dirty);
+    connect(queue->model(), &QAbstractItemModel::rowsRemoved, this, dirty);
+    connect(queue->model(), &QAbstractItemModel::rowsMoved, this, dirty);
+    connect(queue->model(), &QAbstractItemModel::modelReset, this, dirty);
+    connect(copies, QOverload<int>::of(&QSpinBox::valueChanged), this, dirty);
+    for (auto *combo : {devices, order, pdfPaperSize})
+        connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, dirty);
+    connect(draftTimer, &QTimer::timeout, this, [this] { persistQueue(); });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { persistQueue(); });
     settingsPage->reload();
     historyPage->reload();
     printerDefaults = PrinterPrefs::loadAllOptions();
@@ -382,6 +411,14 @@ QWidget *Window::buildPrintPage() {
     controlsLayout->addStretch();
 
     actionButton = new QPushButton("开始打印"); actionButton->setObjectName("primary");
+    stopButton = new QPushButton("取消任务");
+    panel->addWidget(stopButton);
+    connect(stopButton, &QPushButton::clicked, this, [this] {
+        if (!busy || !task) return;
+        task->stop.store(true);
+        stopButton->setEnabled(false);
+        statusBar()->showMessage("正在取消，等待当前操作结束…");
+    });
     panel->addWidget(actionButton);
     connect(actionButton, &QPushButton::clicked, this, [this] { start(); });
     connect(refresh, &QPushButton::clicked, this, [this] { refreshPrinters(); });
@@ -448,14 +485,19 @@ QMap<QString, QString> Window::defaultOptionsFor(const QString &printerName) con
 
 QMap<QString, QString> Window::resolvedOptionsFor(const QTreeWidgetItem *item) const {
     const QString p = effectivePrinter(item);
-    QMap<QString, QString> opts = defaultOptionsFor(p);
+    QMap<QString, QString> opts;
+    const auto snapshot = item->data(0, RoleOptions).toMap();
+    for (auto it = snapshot.cbegin(); it != snapshot.cend(); ++it) opts.insert(it.key(), it.value().toString());
+    const auto defaults = defaultOptionsFor(p);
+    if (opts.isEmpty()) opts = defaults;
     if (!capsCache.contains(p)) return opts;
     const Capabilities &caps = capsCache.value(p);
     for (const QString &role : QStringList({"media", "color", "sides"})) {
         const QString ov = item->data(0, roleKeyToItemRole(role)).toString();
-        if (ov.isEmpty()) continue;
-        if (const Option *opt = findOptionByRole(caps, role))
-            opts.insert(opt->key, ov);
+        if (const Option *opt = findOptionByRole(caps, role)) {
+            if (!ov.isEmpty()) opts.insert(opt->key, ov);
+            else if (defaults.contains(opt->key)) opts.insert(opt->key, defaults.value(opt->key));
+        }
     }
     return opts;
 }
@@ -485,6 +527,10 @@ void Window::addFiles(const QStringList &paths) {
         QMessageBox::information(this, "正在处理任务", "当前正在执行打印任务，请等待完成后再添加文件。");
         return;
     }
+    QSet<QString> seen;
+    for (int i = 0; i < queue->topLevelItemCount(); ++i)
+        seen.insert(QFileInfo(queue->topLevelItem(i)->data(0, RolePath).toString()).canonicalFilePath());
+    bool asked = false, keep = false;
     const QStringList &kSupported = ui::supportedExtensions();
     QStringList skipped;
     for (const auto &path : paths) {
@@ -495,6 +541,16 @@ void Window::addFiles(const QStringList &paths) {
                                        f.fileName() + "：不支持此文件");
             continue;
         }
+        if (seen.contains(f.canonicalFilePath())) {
+            if (!asked) {
+                asked = true;
+                keep = QMessageBox::question(this, "重复文件", f.fileName() +
+                    " 已在队列中，仍要添加本次选择中的重复文件吗？", QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::No) == QMessageBox::Yes;
+            }
+            if (!keep) continue;
+        }
+        seen.insert(f.canonicalFilePath());
         auto *item = new QTreeWidgetItem(queue, {f.fileName(), "全部", "默认", "待处理"});
         item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
         item->setData(0, RolePath, f.absoluteFilePath());
@@ -538,6 +594,7 @@ void Window::refreshPrinters() {
             if (!p.isEmpty() && physicalPrinters.contains(p)) ensureCapabilities(p);
         }
         loadDefaultPrinterOptions();
+        restoreQueue();
     });
 }
 
@@ -671,7 +728,7 @@ void Window::updateItemSummary(QTreeWidgetItem *item) {
         const QString ov = item->data(0, roleKeyToItemRole(role)).toString();
         if (ov.isEmpty()) continue;
         if (capsCache.contains(effPrinter)) {
-            const Option *opt = findOptionByRole(capsCache.value(effPrinter), role);
+            const Option *opt = findOptionByRole(capsCache.constFind(effPrinter).value(), role);
             const QString lbl = opt ? choiceLabel(*opt, ov) : QString();
             parts << (lbl.isEmpty() ? ("不支持:" + ov) : lbl);
         } else {
@@ -830,7 +887,7 @@ void Window::syncSelectionControls() {
             combo->blockSignals(false);
             return;
         }
-        const Option *opt = findOptionByRole(capsCache.value(target), role);
+        const Option *opt = findOptionByRole(capsCache.constFind(target).value(), role);
         if (!opt || opt->choices.isEmpty()) {
             combo->addItem("驱动未提供", "");
             combo->setEnabled(false);
@@ -871,6 +928,7 @@ void Window::applySelectionPrinter() {
 
     for (auto *item : selected) {
         const QString prevEff = effectivePrinter(item);
+        item->setData(0, RoleOptions, QVariant());
         item->setData(0, RolePrinter, chosen);
         if (capsCache.contains(effTarget)) {
             const Capabilities &newCaps = capsCache.value(effTarget);
@@ -884,7 +942,7 @@ void Window::applySelectionPrinter() {
                 if (!choiceLabel(*newOpt, ov).isEmpty()) continue;
                 QString remapped;
                 if (hadOldCaps) {
-                    if (const Option *oldOpt = findOptionByRole(capsCache.value(prevEff), role)) {
+                    if (const Option *oldOpt = findOptionByRole(capsCache.constFind(prevEff).value(), role)) {
                         const QString oldLbl = choiceLabel(*oldOpt, ov);
                         if (!oldLbl.isEmpty()) {
                             for (const auto &ch : newOpt->choices) {
@@ -923,6 +981,7 @@ void Window::resetSelectionOverrides() {
         if (isMergePdfMode()) {
             item->setData(0, RolePdfPaper, QString());
         } else {
+            item->setData(0, RoleOptions, QVariant());
             item->setData(0, RolePrinter, QString());
             item->setData(0, RoleMedia, QString());
             item->setData(0, RoleColor, QString());
@@ -943,7 +1002,18 @@ void Window::updateActions() {
     clear->setEnabled(!busy && n > 0);
     queue->setDragEnabled(!busy);
     queue->setAcceptDrops(!busy);
+    if (n == 0) uncertain = false;
+    bool partial = false, retry = uncertain;
+    for (int i = 0; i < n; ++i) {
+        const auto value = queue->topLevelItem(i)->data(0, RoleSubmitted);
+        partial |= value.toInt() > 0;
+        retry |= value.isValid();
+    }
+    stopButton->setVisible(busy);
+    stopButton->setEnabled(busy && task && !task->stop.load());
+    actionButton->setVisible(!busy);
     settings->setEnabled(!busy);
+    copies->setEnabled(!partial);
     overrideRow->setEnabled(!busy);
 
     if (mergeMode) {
@@ -956,7 +1026,7 @@ void Window::updateActions() {
         return;
     }
 
-    actionButton->setText("开始打印");
+    actionButton->setText(retry ? "重试未提交份数" : "开始打印");
     const QString defP = defaultPrinter();
     QStringList usedPrinters;
     QSet<QString> usedSet;
@@ -1014,6 +1084,7 @@ void Window::updateActions() {
 
 void Window::start() {
     if (busy) return;
+    if (uncertain && !ui::checkSources(this, queueRecord())) return;
     const bool saving = isMergePdfMode();
     Batch b;
     for (int i = 0; i < queue->topLevelItemCount(); ++i) {
@@ -1027,11 +1098,13 @@ void Window::start() {
             e.printer = effectivePrinter(item);
             e.options = resolvedOptionsFor(item);
             if (capsCache.contains(e.printer)) {
-                if (const Option *mediaOpt = findOptionByRole(capsCache.value(e.printer), "media")) {
+                if (const Option *mediaOpt = findOptionByRole(capsCache.constFind(e.printer).value(), "media")) {
                     const QString rawMedia = e.options.value(mediaOpt->key);
-                    e.paperSize = normalizePaperSize(rawMedia);
-                    if (e.paperSize.isEmpty())
-                        e.paperSize = normalizePaperSize(choiceLabel(*mediaOpt, rawMedia));
+                    if (rawMedia != autoMediaValue()) {
+                        e.paperSize = normalizePaperSize(rawMedia);
+                        if (e.paperSize.isEmpty())
+                            e.paperSize = normalizePaperSize(choiceLabel(*mediaOpt, rawMedia));
+                    }
                 }
             }
         }
@@ -1075,28 +1148,31 @@ void Window::start() {
         }
     }
 
-    pendingRecord = HistoryRecord();
-    pendingRecord.mode = saving ? "merge_pdf" : "print";
-    pendingRecord.source = "main";
+    pendingRecord = queueRecord();
+    pendingRecord.uncertain = false;
     pendingRecord.destination = b.destination;
-    pendingRecord.printer = saving ? QString() : b.ticket.printer;
-    pendingRecord.copies = saving ? 1 : b.ticket.copies;
-    pendingRecord.bySet = saving ? true : b.ticket.bySet;
-    for (int i = 0; i < queue->topLevelItemCount(); ++i) {
-        auto *item = queue->topLevelItem(i);
-        HistoryFileEntry hf;
-        hf.path = item->data(0, RolePath).toString();
-        hf.name = item->text(0);
-        hf.range = item->data(1, Qt::UserRole).toString();
-        hf.printer = item->data(0, RolePrinter).toString();
-        hf.pdfPaper = item->data(0, RolePdfPaper).toString();
-        hf.mediaOverride = item->data(0, RoleMedia).toString();
-        hf.colorOverride = item->data(0, RoleColor).toString();
-        hf.sidesOverride = item->data(0, RoleSides).toString();
-        hf.summary = item->text(2);
-        pendingRecord.files.append(hf);
+    pendingRecord.capture(b);
+    task = b.state;
+    if (!saving) {
+        for (const auto &f : pendingRecord.files) {
+            task->submitted << f.submitted;
+            task->jobs << f.jobs;
+        }
     }
-
+    ui::configureTask(this, b);
+    auto draft = pendingRecord;
+    draft.uncertain = !saving;
+    if (!HistoryStore::saveDraft(draft)) {
+        if (QMessageBox::warning(this, "无法保存恢复信息", "本次任务中断后可能无法恢复，继续吗？",
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
+    } else if (!saving) {
+        task->checkpoint = [draft, state = task.get()]() mutable {
+            draft.finish(*state, "任务中断");
+            draft.uncertain = true;
+            if (!HistoryStore::saveDraft(draft))
+                throw Failure("已提交作业，但无法保存恢复信息，已停止后续提交");
+        };
+    }
     for (int i = 0; i < b.files.size(); ++i) queue->topLevelItem(i)->setText(3, "等待准备");
     busy = true; syncSelectionControls(); updateActions();
     progress->show(); progress->setRange(0, b.files.size()); progress->setValue(0);
@@ -1108,19 +1184,77 @@ void Window::start() {
                     auto *item = queue->topLevelItem(row); if (!item) return;
                     item->setText(3, s); item->setToolTip(3, s);
                     statusBar()->showMessage(item->text(0) + " · " + s);
-                    if (s == "已准备") progress->setValue(row + 1);
-                    if (s.startsWith("已提交 ")) {
-                        for (const QString &part : s.mid(4).split(',')) {
-                            const QString jid = part.trimmed();
-                            if (!jid.isEmpty() && !pendingRecord.jobIds.contains(jid))
-                                pendingRecord.jobIds << jid;
-                        }
-                    }
+                    if (s.startsWith("已准备")) progress->setValue(row + 1);
                 }, Qt::QueuedConnection);
             });
             return QString();
         } catch (const std::exception &e) { return QString::fromUtf8(e.what()); }
     }));
+}
+
+HistoryRecord Window::queueRecord() const {
+    HistoryRecord record;
+    const bool saving = isMergePdfMode();
+    record.mode = saving ? "merge_pdf" : "print";
+    record.source = "main";
+    record.uncertain = uncertain;
+    record.success = false;
+    record.printer = saving ? QString() : defaultPrinter();
+    record.copies = saving ? 1 : copies->value();
+    record.bySet = saving ? true : order->currentIndex() == 0;
+    for (int i = 0; i < queue->topLevelItemCount(); ++i) {
+        auto *item = queue->topLevelItem(i);
+        HistoryFileEntry hf;
+        hf.path = item->data(0, RolePath).toString();
+        hf.name = item->text(0);
+        hf.range = item->data(1, Qt::UserRole).toString();
+        hf.printer = item->data(0, RolePrinter).toString();
+        hf.pdfPaper = item->data(0, RolePdfPaper).toString();
+        if (saving && hf.pdfPaper.isEmpty())
+            hf.pdfPaper = effectivePdfPaper(item).isEmpty() ? kPdfOrigSentinel : effectivePdfPaper(item);
+        hf.mediaOverride = item->data(0, RoleMedia).toString();
+        hf.colorOverride = item->data(0, RoleColor).toString();
+        hf.sidesOverride = item->data(0, RoleSides).toString();
+        hf.summary = item->text(2);
+        hf.submitted = item->data(0, RoleSubmitted).toInt();
+        hf.jobs = item->data(0, RoleJobs).toStringList();
+        const auto opts = item->data(0, RoleOptions).toMap();
+        for (auto it = opts.cbegin(); it != opts.cend(); ++it) hf.options.insert(it.key(), it.value().toString());
+        record.files.append(hf);
+    }
+
+    return record;
+}
+
+void Window::persistQueue() {
+    if (!draftChecked || busy) return;
+    auto record = queueRecord();
+    for (int i = 0; i < record.files.size(); ++i) {
+        auto &f = record.files[i];
+        const QFileInfo info(f.path);
+        if (info.isFile()) {
+            f.size = info.size();
+            f.modified = info.lastModified().toMSecsSinceEpoch();
+        }
+    }
+    const bool ok = HistoryStore::saveDraft(record);
+    if (!ok && !draftFailed) statusBar()->showMessage("无法保存待处理队列，请检查磁盘权限");
+    draftFailed = !ok;
+}
+
+void Window::restoreQueue() {
+    if (draftChecked || !printersLoaded || standaloneQuickMode || busy) return;
+    const auto draft = HistoryStore::draft();
+    if (!draft.files.isEmpty() && QMessageBox::question(this, "恢复上次队列",
+        QString("发现 %1 个待处理文件，恢复到队列？选择否将丢弃草稿。").arg(draft.files.size())) == QMessageBox::Yes)
+    {
+        const auto incoming = queueRecord();
+        queue->clear();
+        loadFromHistory(draft);
+        if (!incoming.files.isEmpty()) loadFromHistory(incoming);
+    }
+    draftChecked = true;
+    persistQueue();
 }
 
 void Window::loadFromHistory(const HistoryRecord &record) {
@@ -1129,7 +1263,15 @@ void Window::loadFromHistory(const HistoryRecord &record) {
         return;
     }
     const bool queueWasEmpty = (queue->topLevelItemCount() == 0);
+    if (!queueWasEmpty && (record.partial() || record.uncertain)) {
+        QMessageBox::information(this, "恢复任务", "请先清空当前队列，再恢复中断的任务。");
+        return;
+    }
+    auto sources = record;
+    sources.uncertain = false; // Loading is safe. Confirm uncertainty immediately before submission.
+    if (!ui::checkSources(this, sources)) return;
     if (queueWasEmpty) {
+        uncertain = record.uncertain;
         if (record.mode == "merge_pdf") {
             const int mIdx = devices->findData(kMergePdfPrinter);
             if (mIdx >= 0) devices->setCurrentIndex(mIdx);
@@ -1146,6 +1288,7 @@ void Window::loadFromHistory(const HistoryRecord &record) {
     QStringList missing;
     int added = 0;
     for (const auto &hf : record.files) {
+        if (record.partial() && hf.submitted >= record.copies) continue;
         QFileInfo fi(hf.path);
         if (!fi.isFile()) {
             missing << hf.name;
@@ -1155,7 +1298,16 @@ void Window::loadFromHistory(const HistoryRecord &record) {
         item->setFlags(item->flags() & ~Qt::ItemIsDropEnabled);
         item->setData(0, RolePath, fi.absoluteFilePath());
         item->setData(1, Qt::UserRole, hf.range);
-        item->setData(0, RolePrinter, hf.printer);
+        if (record.partial()) {
+            item->setData(0, RoleSubmitted, hf.submitted);
+            item->setData(0, RoleJobs, hf.jobs);
+            item->setText(3, QString("还需 %1 份").arg(record.copies - hf.submitted));
+        }
+        QVariantMap options;
+        for (auto it = hf.options.cbegin(); it != hf.options.cend(); ++it) options.insert(it.key(), it.value());
+        item->setData(0, RoleOptions, options);
+        const bool missingPrinter = !record.printer.isEmpty() && !physicalPrinters.contains(record.printer);
+        item->setData(0, RolePrinter, hf.printer.isEmpty() && missingPrinter ? record.printer : hf.printer);
         item->setData(0, RolePdfPaper, hf.pdfPaper);
         item->setData(0, RoleMedia, hf.mediaOverride);
         item->setData(0, RoleColor, hf.colorOverride);
@@ -1187,6 +1339,7 @@ void Window::enterMainMode() {
         qApp->setQuitOnLastWindowClosed(true);
     }
     showWindow();
+    restoreQueue();
 }
 
 void Window::handleCommand(const LaunchCommand &cmd) {
@@ -1240,7 +1393,7 @@ void Window::openQuickPrint(const QStringList &paths) {
     });
     connect(dlg, &QObject::destroyed, this, [this] {
         activeQuickDialogs = qMax(0, activeQuickDialogs - 1);
-        if (standaloneQuickMode && activeQuickDialogs == 0 && !isVisible() && !busy)
+        if ((exiting || (standaloneQuickMode && !isVisible())) && activeQuickDialogs == 0 && !busy)
             qApp->quit();
     });
 

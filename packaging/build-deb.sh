@@ -21,7 +21,8 @@ if [ -f "/src/.wpsrpc-sdk/include/wps/wpsapi.h" ]; then
   echo "==> WPS RPC SDK found, enabling print-kit-wps helper"
   CMAKE_ARGS+=(-DWPS_SDK_ROOT=/src/.wpsrpc-sdk)
 else
-  echo "==> WPS RPC SDK not present, building print-kit without WPS helper"
+  echo "Missing WPS RPC SDK headers" >&2
+  exit 1
 fi
 
 cd "${BUILD_DIR}"
@@ -29,6 +30,7 @@ cmake "${CMAKE_ARGS[@]}" /src
 cmake --build "${BUILD_DIR}" -- -j"$(nproc)"
 
 strip --strip-unneeded "${BUILD_DIR}/print-kit"
+test -x "${BUILD_DIR}/print-kit-wps"
 SHLIB_TARGETS=("${BUILD_DIR}/print-kit")
 if [ -f "${BUILD_DIR}/print-kit-wps" ]; then
   strip --strip-unneeded "${BUILD_DIR}/print-kit-wps"
@@ -103,6 +105,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
+Conflicts: cn.lifly.printkit
 Depends: ${DEPS}, poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Description: 打印清单 - 批量文档打印与 PDF 合并工具

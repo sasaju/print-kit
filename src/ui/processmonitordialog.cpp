@@ -1,3 +1,5 @@
+#include "core/model.h"
+#include <QMessageBox>
 #include "ui/processmonitordialog.h"
 #include "ui/widgets.h"
 #include <QHBoxLayout>
@@ -76,7 +78,7 @@ ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
     // Bottom action row
     auto *footer = new QHBoxLayout;
     footer->setSpacing(8);
-    cleanupBtn = new QPushButton("清理后台 WPS 进程");
+    cleanupBtn = new QPushButton("关闭空闲常驻会话");
     cleanupBtn->setToolTip("安全关闭由打印清单启动的常驻或空闲 WPS/ET/WPP 后台进程，不影响你手动打开的 WPS 窗口。");
     cleanupBtn->setCursor(Qt::PointingHandCursor);
     auto *refreshBtn = new QPushButton("立即刷新");
@@ -90,12 +92,13 @@ ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
     root->addLayout(footer);
 
     connect(cleanupBtn, &QPushButton::clicked, this, [this] {
+        if (activeBatches().load() || QMessageBox::question(this, "关闭常驻会话",
+            "仅关闭打印清单管理的空闲 WPS 会话，继续吗？") != QMessageBox::Yes) return;
         cleanupBtn->setEnabled(false);
         statusLabel->setText("正在清理后台 WPS 进程…");
-        ProcessMonitor::cleanupWpsProcesses();
+        const bool done = ProcessMonitor::cleanupWpsProcesses();
         refreshNow();
-        statusLabel->setText("已清理后台 WPS 进程 · 每 1.5 秒自动刷新");
-        cleanupBtn->setEnabled(true);
+        statusLabel->setText(done ? "已关闭常驻会话" : "任务处理中，请稍后再试");
     });
     connect(refreshBtn, &QPushButton::clicked, this, [this] { refreshNow(); });
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::close);
@@ -141,5 +144,5 @@ void ProcessMonitorDialog::refreshNow() {
         }
     }
     tree->blockSignals(false);
-    cleanupBtn->setEnabled(hasRemovable);
+    cleanupBtn->setEnabled(hasRemovable && !activeBatches().load());
 }

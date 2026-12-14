@@ -53,6 +53,12 @@ private:
     void resetSelectionOverrides();
     void updateActions();
     void start();
+    HistoryRecord queueRecord() const;
+    void persistQueue();
+    void restoreQueue();
+    bool draftChecked = false, draftFailed = false, uncertain = false;
+    std::shared_ptr<RunState> task;
+    QPushButton *stopButton;
     void loadFromHistory(const HistoryRecord &record);
     void requestExit();
     void showWindow();

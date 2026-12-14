@@ -8,6 +8,7 @@
 #include <QLibrary>
 #include <QSocketNotifier>
 #include <QVector>
+#include <QUuid>
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
@@ -26,9 +27,17 @@ bool isChildProcess(qint64 pid) {
 }
 
 // librpc*api launches WPS via QProcess::startDetached with -automation and -rpcserverport=,
-// which reparents the worker process to init/systemd. Verify ownership via its RPC cmdline.
-bool isDedicatedRpcProcess(qint64 pid) {
+// Detached workers no longer have our parent PID. Require the unique environment
+// marker of this helper in addition to the automation flags.
+static bool belongsToHelper(qint64 pid) {
     if (pid <= 1) return false;
+    const auto token = qgetenv("PRINT_KIT_SESSION");
+    QFile env(QString("/proc/%1/environ").arg(pid));
+    return !token.isEmpty() && env.open(QIODevice::ReadOnly) &&
+           env.readAll().split('\0').contains(QByteArray("PRINT_KIT_SESSION=") + token);
+}
+bool isDedicatedRpcProcess(qint64 pid) {
+    if (!belongsToHelper(pid)) return false;
     QFile cmdline(QString("/proc/%1/cmdline").arg(pid));
     if (!cmdline.open(QIODevice::ReadOnly)) return false;
     const QByteArray raw = cmdline.readAll();
@@ -57,8 +66,8 @@ QVector<pid_t> directChildrenOf(pid_t parentPid) {
 
 void signalDedicatedTree(pid_t rootPid, int sig) {
     for (pid_t child : directChildrenOf(rootPid))
-        kill(child, sig);
-    kill(rootPid, sig);
+        if (belongsToHelper(child)) kill(child, sig);
+    if (isDedicatedRpcProcess(rootPid)) kill(rootPid, sig);
 }
 
 void writeAll(int fd, const QByteArray &data) {
@@ -195,6 +204,7 @@ int main(int argc, char **argv) {
         writeErr(protoErrFd, "无法创建独立会话");
         return 1;
     }
+    qputenv("PRINT_KIT_SESSION", QUuid::createUuid().toByteArray());
     QApplication qt(argc, argv);
     const auto args = qt.arguments();
 

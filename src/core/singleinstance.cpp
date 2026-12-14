@@ -30,7 +30,8 @@ QString normalizeFileArg(const QString &raw) {
 
 QString userScopeToken() {
 #ifdef Q_OS_UNIX
-    return QString::number(static_cast<qulonglong>(::geteuid()));
+    const QString prefix = QCoreApplication::organizationName() == "cn.lifly.printkit" ? "uos-" : "";
+    return prefix + QString::number(static_cast<qulonglong>(::geteuid()));
 #else
     const QString user = qEnvironmentVariable("USERNAME", "default").toLower();
     return QString::fromLatin1(QCryptographicHash::hash(user.toUtf8(), QCryptographicHash::Sha1).toHex().left(12));
@@ -78,11 +79,12 @@ SingleInstance::~SingleInstance() {
 LaunchCommand SingleInstance::parseArguments(const QStringList &args) {
     LaunchCommand cmd;
     cmd.action = "show";
-    bool afterDashDash = false;
+    bool afterDashDash = false, openFiles = false;
     for (int i = 1; i < args.size(); ++i) {
         const QString &arg = args[i];
         if (!afterDashDash) {
             if (arg == "--") { afterDashDash = true; continue; }
+            if (arg == "--open") { openFiles = true; continue; }
             if (arg == "--quick-print") { cmd.action = "quick-print"; continue; }
             if (arg == "--add") { cmd.action = "add"; continue; }
             if (arg == "--history") { cmd.action = "history"; continue; }
@@ -93,6 +95,7 @@ LaunchCommand SingleInstance::parseArguments(const QStringList &args) {
         }
         if (!arg.isEmpty()) cmd.files << normalizeFileArg(arg);
     }
+    if (openFiles && !cmd.files.isEmpty() && cmd.action == "show") cmd.action = "quick-print";
     return cmd;
 }
 

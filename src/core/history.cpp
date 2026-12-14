@@ -16,6 +16,14 @@ constexpr int kMaxRecords = 500;
 
 QJsonObject fileToJson(const HistoryFileEntry &f) {
     QJsonObject o;
+    QJsonObject options;
+    for (auto it = f.options.cbegin(); it != f.options.cend(); ++it) options.insert(it.key(), it.value());
+    o.insert("options", options);
+    o.insert("size", double(f.size));
+    o.insert("modified", double(f.modified));
+    o.insert("submitted", f.submitted);
+    o.insert("pages", f.pages);
+    o.insert("jobs", QJsonArray::fromStringList(f.jobs));
     o.insert("path", f.path);
     o.insert("name", f.name);
     if (!f.range.isEmpty()) o.insert("range", f.range);
@@ -30,6 +38,13 @@ QJsonObject fileToJson(const HistoryFileEntry &f) {
 
 HistoryFileEntry fileFromJson(const QJsonObject &o) {
     HistoryFileEntry f;
+    const auto options = o.value("options").toObject();
+    for (auto it = options.constBegin(); it != options.constEnd(); ++it) f.options.insert(it.key(), it.value().toString());
+    f.size = qint64(o.value("size").toDouble(-1));
+    f.modified = qint64(o.value("modified").toDouble(-1));
+    f.submitted = qMax(0, o.value("submitted").toInt());
+    f.pages = o.value("pages").toInt();
+    for (const auto &j : o.value("jobs").toArray()) f.jobs << j.toString();
     f.path = o.value("path").toString();
     f.name = o.value("name").toString();
     if (f.name.isEmpty() && !f.path.isEmpty())
@@ -50,6 +65,7 @@ QJsonObject recordToJson(const HistoryRecord &r) {
     o.insert("timestamp", r.timestamp.toString(Qt::ISODate));
     o.insert("mode", r.mode);
     o.insert("source", r.source);
+    o.insert("uncertain", r.uncertain);
     o.insert("success", r.success);
     if (!r.error.isEmpty()) o.insert("error", r.error);
     if (!r.printer.isEmpty()) o.insert("printer", r.printer);
@@ -73,6 +89,7 @@ HistoryRecord recordFromJson(const QJsonObject &o) {
     r.timestamp = QDateTime::fromString(o.value("timestamp").toString(), Qt::ISODate);
     r.mode = o.value("mode").toString("print");
     r.source = o.value("source").toString("main");
+    r.uncertain = o.value("uncertain").toBool();
     r.success = o.value("success").toBool(true);
     r.error = o.value("error").toString();
     r.printer = o.value("printer").toString();
@@ -148,7 +165,7 @@ bool HistoryStore::saveAll(const QVector<HistoryRecord> &records) {
     QJsonArray arr;
     for (const auto &r : records) arr.append(recordToJson(r));
     QJsonObject root;
-    root.insert("version", 1);
+    root.insert("version", 2);
     root.insert("records", arr);
 
     QSaveFile out(filePath());
@@ -158,7 +175,7 @@ bool HistoryStore::saveAll(const QVector<HistoryRecord> &records) {
     return out.commit();
 }
 
-QVector<HistoryRecord> HistoryStore::append(HistoryRecord record) {
+QVector<HistoryRecord> HistoryStore::append(HistoryRecord record, bool *saved) {
     if (record.id.isEmpty())
         record.id = QUuid::createUuid().toString();
     if (!record.timestamp.isValid())
@@ -168,7 +185,8 @@ QVector<HistoryRecord> HistoryStore::append(HistoryRecord record) {
     QVector<HistoryRecord> records = load(days);
     records.prepend(record);
     pruneRecords(records, days);
-    saveAll(records);
+    const bool ok = saveAll(records);
+    if (saved) *saved = ok;
     return records;
 }
 
@@ -181,6 +199,60 @@ QVector<HistoryRecord> HistoryStore::removeById(const QString &id) {
     }
     saveAll(kept);
     return kept;
+}
+
+void HistoryRecord::capture(const Batch &batch) {
+    for (int i = 0; i < files.size(); ++i) {
+        auto &f = files[i];
+        const auto &e = batch.files.at(i);
+        const QFileInfo info(e.path);
+        f.size = info.size();
+        f.modified = info.lastModified().toMSecsSinceEpoch();
+        if (mode == "print") {
+            f.printer = e.printer;
+            f.options = e.options;
+            f.mediaOverride = e.options.value("media", e.options.value("PageSize", f.mediaOverride));
+            f.colorOverride = e.options.value("print-color-mode", e.options.value("ColorModel", f.colorOverride));
+            f.sidesOverride = e.options.value("sides", e.options.value("Duplex", f.sidesOverride));
+        } else {
+            f.pdfPaper = e.paperSize.isEmpty() ? "__PRINT_KIT_ORIG__" : e.paperSize;
+        }
+    }
+}
+
+void HistoryRecord::finish(const RunState &state, const QString &message) {
+    timestamp = QDateTime::currentDateTime();
+    success = message.isEmpty();
+    error = message;
+    uncertain = state.uncertain;
+    for (int i = 0; i < files.size(); ++i) {
+        auto &f = files[i];
+        f.submitted = state.submitted.value(i);
+        f.jobs = state.jobs.value(i);
+        f.pages = state.pages.value(i);
+        for (const auto &id : f.jobs) if (!jobIds.contains(id)) jobIds << id;
+    }
+}
+
+bool HistoryRecord::partial() const {
+    if (success || mode != "print") return false;
+    for (const auto &f : files) if (f.submitted > 0) return true;
+    return false;
+}
+
+bool HistoryStore::saveDraft(const HistoryRecord &record) {
+    const auto path = filePath() + ".queue";
+    if (record.files.isEmpty()) return !QFile::exists(path) || QFile::remove(path);
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+    const auto data = QJsonDocument(recordToJson(record)).toJson(QJsonDocument::Compact);
+    return out.write(data) == data.size() && out.commit();
+}
+
+HistoryRecord HistoryStore::draft() {
+    QFile in(filePath() + ".queue");
+    if (!in.open(QIODevice::ReadOnly)) return {};
+    return recordFromJson(QJsonDocument::fromJson(in.readAll()).object());
 }
 
 void HistoryStore::clearAll() {
