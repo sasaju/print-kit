@@ -48,17 +48,23 @@ from pathlib import Path
 
 app, pkg, version, arch = sys.argv[1:]
 root = Path(app)
-menu = root / "entries/deepin/dde-file-manager/oem-menuextensions" / (pkg + ".desktop")
+menu = root / "entries/applications/context-menus" / (pkg + ".conf")
+if (root / "entries/deepin").exists():
+    sys.exit("Unexpected entries/deepin directory in UOS Store package")
 cfg = configparser.ConfigParser(interpolation=None)
 with menu.open(encoding="utf-8") as stream:
     cfg.read_file(stream)
-entry = cfg["Desktop Entry"]
-if entry["Actions"] != "QuickPrint;AddToList;" or entry["Icon"] != pkg:
+if cfg["Menu Entry"]["Actions"] != "PrintKit":
+    sys.exit("Invalid UOS context-menu root entry")
+parent = cfg["Menu Action PrintKit"]
+if parent["Actions"] != "QuickPrint:AddToList" or parent["Icon"] != pkg:
     sys.exit("Invalid UOS submenu")
-if not {"SingleFile", "MultiFileDirs"} <= set(entry["X-DFM-MenuTypes"].split(";")):
+if not {"SingleFile", "MultiFiles"} <= set(parent["X-DFM-MenuTypes"].split(":")):
     sys.exit("Missing single or multi-file menu")
+if parent["X-DFM-SupportSchemes"] != "file" or "application/pdf" not in parent["MimeType"].split(":"):
+    sys.exit("Invalid UOS submenu filter")
 for action, flag in (("QuickPrint", "--quick-print"), ("AddToList", "--add")):
-    item = cfg["Desktop Action " + action]
+    item = cfg["Menu Action " + action]
     if item["Exec"] != f"/{app}/files/bin/print-kit {flag} %F" or item["Icon"] != pkg:
         sys.exit("Invalid UOS menu action: " + action)
 info = json.loads((root / "info").read_text(encoding="utf-8"))

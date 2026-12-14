@@ -58,7 +58,7 @@ UOS 商店版对应 `cn.lifly.printkit_0.2.0.0_arm64.deb`。两个 DEB 互斥安
 ### 3. 右键「快速打印」
 在支持菜单扩展的文管中，右键选中一个或多个文档，展开 **「打印清单」**，选择 **「快速打印」** 或 **「添加到打印清单」**。
 
-UOS 商店包尝试通过 `entries/deepin/dde-file-manager/oem-menuextensions/` 注册菜单。该目录的自动映射仍需在 UOS 20 专业版上验证。若未显示子菜单，可从 **「打开方式 → 打印清单」** 进入快速打印，也可以在小窗口转入主队列。
+UOS 商店包通过 `entries/applications/context-menus/` 注册 UOS 20 文管右键二级菜单。若文管未加载子菜单，也可从 **「打开方式 → 打印清单」** 进入快速打印，并在小窗口转入主队列。
 
 <p align="center">
   <img src="docs/quick-print.png" alt="快速打印小窗口" width="460" />

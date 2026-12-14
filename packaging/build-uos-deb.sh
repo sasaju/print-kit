@@ -113,14 +113,11 @@ install -m 0644 "${APP_ROOT}/files/doc/LICENSE" "${APP_ROOT}/entries/doc/${APPID
 install -m 0644 /src/packaging/cn.lifly.printkit.desktop "${APP_ROOT}/entries/applications/${APPID}.desktop"
 sed -i 's/\r$//' "${APP_ROOT}/entries/applications/${APPID}.desktop"
 
-# Test whether the UOS installer maps the DDE 5.x OEM menu from entries.
-# Reuse the generic menu, but point both actions at the store binary.
-MENU_DIR="${APP_ROOT}/entries/deepin/dde-file-manager/oem-menuextensions"
+# Register UOS 20 DDE file-manager context submenu under entries/applications/context-menus/
+MENU_DIR="${APP_ROOT}/entries/applications/context-menus"
 mkdir -p "${MENU_DIR}"
-sed -e 's/\r$//' -e "s|^Icon=print-kit$|Icon=${APPID}|" \
-    -e "s|^Exec=/usr/bin/print-kit |Exec=/opt/apps/${APPID}/files/bin/print-kit |" \
-    /src/packaging/print-kit-uos-menu.desktop > "${MENU_DIR}/${APPID}.desktop"
-chmod 0644 "${MENU_DIR}/${APPID}.desktop"
+install -m 0644 /src/packaging/cn.lifly.printkit-context-menu.conf "${MENU_DIR}/${APPID}.conf"
+sed -i 's/\r$//' "${MENU_DIR}/${APPID}.conf"
 
 # SVG + standard PNG icon sizes under entries/icons/hicolor/
 install -m 0644 /src/packaging/print-kit.svg "${APP_ROOT}/entries/icons/hicolor/scalable/apps/${APPID}.svg"
