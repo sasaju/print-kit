@@ -1,12 +1,12 @@
 #include <QFileInfo>
-#include <QDebug>
 #include <signal.h>
 #include <wps/wpsapi.h>
 #include "wpshelper.h"
 
 using namespace wpsapi;
 
-static bool mapWordPaperSize(const QString &paper, WdPaperSize &out) {
+namespace {
+bool mapWordPaperSize(const QString &paper, WdPaperSize &out) {
     if (paper.compare("A3", Qt::CaseInsensitive) == 0) { out = wdPaperA3; return true; }
     if (paper.compare("A4", Qt::CaseInsensitive) == 0) { out = wdPaperA4; return true; }
     if (paper.compare("A5", Qt::CaseInsensitive) == 0) { out = wdPaperA5; return true; }
@@ -17,84 +17,120 @@ static bool mapWordPaperSize(const QString &paper, WdPaperSize &out) {
     return false;
 }
 
-int convertWord(IKRpcClient *rpc, AllocateFn alloc, FreeFn release,
-                const QString &sourcePath, const QString &pdfPath, const QString &paperSize) {
-    _Application *app = nullptr;
-    const HRESULT appHr = rpc->getWpsApplication(reinterpret_cast<IUnknown **>(&app));
-    if (appHr != S_OK || !app) {
-        LONGLONG stalePid = 0;
-        if (rpc->getProcessPid(&stalePid) == S_OK && isDedicatedRpcProcess(stalePid))
-            kill(static_cast<pid_t>(stalePid), SIGTERM);
-        qCritical() << "WPS 文字 RPC 无法创建实例，HRESULT" << QString::number(quint32(appHr), 16);
-        return 4;
-    }
+class WordSession final : public OfficeSession {
+public:
+    WordSession(IKRpcClient *rpcClient, AllocateFn allocFn, FreeFn releaseFn)
+        : rpc(rpcClient), alloc(allocFn), release(releaseFn) {}
+    ~WordSession() override { shutdown(); }
 
-    LONGLONG pid = 0;
-    const HRESULT pidHr = rpc->getProcessPid(&pid);
-    if (pidHr != S_OK || (!isDedicatedRpcProcess(pid) && !isChildProcess(pid))) {
-        app->Release();
-        qCritical() << "无法确认独立 WPS 文字实例的归属 (pid=" << pid << ")";
-        return 5;
-    }
-
-    VARIANT missing = {}, yes = {}, no = {}, discard = {}, source = {};
-    V_VT(&missing) = VT_ERROR; V_ERROR(&missing) = 0x80020004;
-    V_VT(&yes) = VT_BOOL; V_BOOL(&yes) = VARIANT_TRUE;
-    V_VT(&no) = VT_BOOL; V_BOOL(&no) = VARIANT_FALSE;
-    V_VT(&discard) = VT_I4; V_I4(&discard) = wdDoNotSaveChanges;
-    V_VT(&source) = VT_BSTR; V_BSTR(&source) = alloc(sourcePath.utf16());
-    BSTR output = alloc(pdfPath.utf16());
-    if (!V_BSTR(&source) || !output) {
-        if (V_BSTR(&source)) release(V_BSTR(&source));
-        if (output) release(output);
-        app->Quit(&discard, &missing, &missing);
-        app->Release();
-        cleanupRpcProcess(pid);
-        qCritical() << "无法分配路径字符串";
-        return 6;
-    }
-
-    app->put_Visible(VARIANT_FALSE);
-    app->put_DisplayAlerts(wdAlertsNone);
-
-    Documents *docs = nullptr;
-    _Document *doc = nullptr;
-    HRESULT hr = app->get_Documents(&docs);
-    if (hr == S_OK && docs)
-        hr = docs->Open(&source, &no, &yes, &no, &missing, &missing, &no, &missing, &missing,
-                        &missing, &missing, &no, &no, &missing, &yes, &missing,
-                        reinterpret_cast<Document **>(&doc));
-    if (doc) {
-        WdPaperSize wdPaper = wdPaperA4;
-        if (mapWordPaperSize(paperSize, wdPaper)) {
-            PageSetup *ps = nullptr;
-            if (doc->get_PageSetup(&ps) == S_OK && ps) {
-                ps->put_PaperSize(wdPaper);
-                ps->Release();
-            }
+    int start(QString &error) override {
+        const HRESULT appHr = rpc->getWpsApplication(reinterpret_cast<IUnknown **>(&app));
+        if (appHr != S_OK || !app) {
+            LONGLONG stalePid = 0;
+            if (rpc->getProcessPid(&stalePid) == S_OK && isDedicatedRpcProcess(stalePid))
+                kill(static_cast<pid_t>(stalePid), SIGTERM);
+            error = QString("WPS 文字 RPC 无法创建实例，HRESULT %1").arg(QString::number(quint32(appHr), 16));
+            return 4;
         }
-        hr = doc->ExportAsFixedFormat(output, wdExportFormatPDF, VARIANT_FALSE, wdExportOptimizeForPrint,
-            wdExportAllDocument, 1, 1, wdExportDocumentContent, VARIANT_TRUE, VARIANT_TRUE,
-            wdExportCreateNoBookmarks, VARIANT_TRUE, VARIANT_TRUE, VARIANT_FALSE, &missing);
-        doc->Close(&discard, &missing, &missing);
-        doc->Release();
+        const HRESULT pidHr = rpc->getProcessPid(&pid);
+        if (pidHr != S_OK || (!isDedicatedRpcProcess(pid) && !isChildProcess(pid))) {
+            app->Release();
+            app = nullptr;
+            error = QString("无法确认独立 WPS 文字实例的归属 (pid=%1)").arg(pid);
+            return 5;
+        }
+        app->put_Visible(VARIANT_FALSE);
+        app->put_DisplayAlerts(wdAlertsNone);
+        return 0;
     }
-    long remaining = -1;
-    if (docs) {
-        docs->get_Count(&remaining);
-        docs->Release();
-    }
-    if (remaining <= 0)
-        app->Quit(&discard, &missing, &missing);
-    app->Release();
-    release(output);
-    release(V_BSTR(&source));
 
-    if (remaining <= 0) cleanupRpcProcess(pid);
-
-    if (hr != S_OK || !QFileInfo(pdfPath).size()) {
-        qCritical() << "WPS 文字打开或导出失败，HRESULT" << QString::number(quint32(hr), 16);
-        return 6;
+    bool isAlive() const override {
+        return app != nullptr && pid > 1 && kill(static_cast<pid_t>(pid), 0) == 0;
     }
-    return 0;
+
+    qint64 backendPid() const override {
+        return static_cast<qint64>(pid);
+    }
+
+    bool convert(const QString &sourcePath, const QString &pdfPath,
+                 const QString &paperSize, QString &error) override {
+        if (!isAlive()) {
+            error = "WPS 文字后台实例已退出";
+            return false;
+        }
+        VARIANT missing = {}, yes = {}, no = {}, discard = {}, source = {};
+        V_VT(&missing) = VT_ERROR; V_ERROR(&missing) = 0x80020004;
+        V_VT(&yes) = VT_BOOL; V_BOOL(&yes) = VARIANT_TRUE;
+        V_VT(&no) = VT_BOOL; V_BOOL(&no) = VARIANT_FALSE;
+        V_VT(&discard) = VT_I4; V_I4(&discard) = wdDoNotSaveChanges;
+        V_VT(&source) = VT_BSTR; V_BSTR(&source) = alloc(sourcePath.utf16());
+        BSTR output = alloc(pdfPath.utf16());
+        if (!V_BSTR(&source) || !output) {
+            if (V_BSTR(&source)) release(V_BSTR(&source));
+            if (output) release(output);
+            error = "无法分配路径字符串";
+            return false;
+        }
+
+        Documents *docs = nullptr;
+        _Document *doc = nullptr;
+        HRESULT hr = app->get_Documents(&docs);
+        if (hr == S_OK && docs) {
+            hr = docs->Open(&source, &no, &yes, &no, &missing, &missing, &no, &missing, &missing,
+                            &missing, &missing, &no, &no, &missing, &yes, &missing,
+                            reinterpret_cast<Document **>(&doc));
+        }
+        if (doc) {
+            WdPaperSize wdPaper = wdPaperA4;
+            if (mapWordPaperSize(paperSize, wdPaper)) {
+                PageSetup *ps = nullptr;
+                if (doc->get_PageSetup(&ps) == S_OK && ps) {
+                    ps->put_PaperSize(wdPaper);
+                    ps->Release();
+                }
+            }
+            hr = doc->ExportAsFixedFormat(output, wdExportFormatPDF, VARIANT_FALSE, wdExportOptimizeForPrint,
+                wdExportAllDocument, 1, 1, wdExportDocumentContent, VARIANT_TRUE, VARIANT_TRUE,
+                wdExportCreateNoBookmarks, VARIANT_TRUE, VARIANT_TRUE, VARIANT_FALSE, &missing);
+            doc->Close(&discard, &missing, &missing);
+            doc->Release();
+        }
+        if (docs) docs->Release();
+        release(output);
+        release(V_BSTR(&source));
+
+        if (hr != S_OK || !QFileInfo(pdfPath).size()) {
+            error = QString("WPS 文字打开或导出失败，HRESULT %1").arg(QString::number(quint32(hr), 16));
+            return false;
+        }
+        return true;
+    }
+
+    void shutdown() override {
+        if (!app && pid <= 1) return;
+        const LONGLONG targetPid = pid;
+        if (app) {
+            VARIANT missing = {}, discard = {};
+            V_VT(&missing) = VT_ERROR; V_ERROR(&missing) = 0x80020004;
+            V_VT(&discard) = VT_I4; V_I4(&discard) = wdDoNotSaveChanges;
+            if (isDedicatedRpcProcess(targetPid))
+                app->Quit(&discard, &missing, &missing);
+            app->Release();
+            app = nullptr;
+        }
+        cleanupRpcProcess(targetPid);
+        pid = 0;
+    }
+
+private:
+    IKRpcClient *rpc = nullptr;
+    AllocateFn alloc = nullptr;
+    FreeFn release = nullptr;
+    _Application *app = nullptr;
+    LONGLONG pid = 0;
+};
+} // namespace
+
+std::unique_ptr<OfficeSession> createWordSession(IKRpcClient *rpc, AllocateFn alloc, FreeFn release) {
+    return std::unique_ptr<OfficeSession>(new WordSession(rpc, alloc, release));
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <memory>
 #ifndef __INCLUDE_WPSRPCSDK_STDAFX_H__
 #include <pre_stddef.h>
 #include <kfc/guid.h>
@@ -21,9 +22,17 @@ bool isChildProcess(qint64 pid);
 bool isDedicatedRpcProcess(qint64 pid);
 void cleanupRpcProcess(qint64 pid);
 
-int convertWord(IKRpcClient *rpc, AllocateFn alloc, FreeFn release,
-                const QString &source, const QString &pdf, const QString &paperSize);
-int convertExcel(IKRpcClient *rpc, AllocateFn alloc, FreeFn release,
-                 const QString &source, const QString &pdf, const QString &paperSize);
-int convertPpt(IKRpcClient *rpc, AllocateFn alloc, FreeFn release,
-               const QString &source, const QString &pdf, const QString &paperSize);
+class OfficeSession {
+public:
+    virtual ~OfficeSession() = default;
+    virtual int start(QString &error) = 0;
+    virtual bool convert(const QString &sourcePath, const QString &pdfPath,
+                         const QString &paperSize, QString &error) = 0;
+    virtual void shutdown() = 0;
+    virtual bool isAlive() const = 0;
+    virtual qint64 backendPid() const = 0;
+};
+
+std::unique_ptr<OfficeSession> createWordSession(IKRpcClient *rpc, AllocateFn alloc, FreeFn release);
+std::unique_ptr<OfficeSession> createExcelSession(IKRpcClient *rpc, AllocateFn alloc, FreeFn release);
+std::unique_ptr<OfficeSession> createPptSession(IKRpcClient *rpc, AllocateFn alloc, FreeFn release);

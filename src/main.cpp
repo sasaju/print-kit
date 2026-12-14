@@ -1,3 +1,4 @@
+#include "core/converter.h"
 #include "core/singleinstance.h"
 #include "ui/window.h"
 #include <QApplication>
@@ -45,6 +46,10 @@ int main(int argc, char **argv) {
                      [&window](const LaunchCommand &incoming) {
                          window.handleCommand(incoming);
                      });
+
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [] {
+        WpsConverter::shutdownResident();
+    });
 
     window.handleCommand(cmd);
     return app.exec();

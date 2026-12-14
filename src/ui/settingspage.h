@@ -53,6 +53,9 @@ private:
 
     QLineEdit *wpsPathEdit = nullptr;
     QLabel *wpsStatusLabel = nullptr;
+    QPushButton *wpsAdvBtn = nullptr;
+    QWidget *wpsAdvBox = nullptr;
+    QComboBox *wpsModeCombo = nullptr;
 
     QStringList knownPrinters;
     QMap<QString, Capabilities> capsCache;

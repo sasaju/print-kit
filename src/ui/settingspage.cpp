@@ -1,4 +1,5 @@
 #include "ui/settingspage.h"
+#include "core/converter.h"
 #include "core/printerprefs.h"
 #include "ui/widgets.h"
 #include <QFileDialog>
@@ -169,6 +170,48 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     pathRow->addWidget(browseBtn);
     pathRow->addWidget(clearPathBtn);
     wpsLay->addLayout(pathRow);
+
+    // Collapsible advanced WPS settings (collapsed by default)
+    wpsAdvBtn = new QPushButton("高级设置");
+    wpsAdvBtn->setObjectName("subtle");
+    wpsAdvBtn->setCheckable(true);
+    wpsAdvBtn->setChecked(false);
+    wpsAdvBtn->setCursor(Qt::PointingHandCursor);
+    auto *advToggleRow = new QHBoxLayout;
+    advToggleRow->setContentsMargins(0, 2, 0, 0);
+    advToggleRow->addWidget(wpsAdvBtn);
+    advToggleRow->addStretch();
+    wpsLay->addLayout(advToggleRow);
+
+    wpsAdvBox = new QWidget;
+    auto *wpsAdvForm = new QFormLayout(wpsAdvBox);
+    wpsAdvForm->setContentsMargins(0, 4, 0, 0);
+    wpsAdvForm->setSpacing(10);
+
+    const QString tipBatch =
+        "单批内按类型串行复用（推荐）：同一批任务里同类文档共用一次 WPS 进程，转完即退出，兼顾速度与低内存。";
+    const QString tipPerFile =
+        "按需临时启动：每个文档单独启动并退出 WPS，最省内存、单文件彻底隔离，适合内存极低的设备。";
+    const QString tipResident =
+        "后台常驻：WPS 进程常驻后台免冷启动，响应最快，适合配置较高的设备（退出打印清单时自动关闭）。";
+    const QString allModeTips =
+        "• " + tipBatch + "\n• " + tipPerFile + "\n• " + tipResident;
+
+    auto *wpsModeLabel = new QLabel("WPS 实例模式");
+    wpsModeLabel->setToolTip(allModeTips);
+    wpsModeCombo = new ui::NoWheelComboBox;
+    wpsModeCombo->addItem("单批内按类型串行复用（推荐）", "batch");
+    wpsModeCombo->setItemData(0, tipBatch, Qt::ToolTipRole);
+    wpsModeCombo->addItem("按需临时启动", "per_file");
+    wpsModeCombo->setItemData(1, tipPerFile, Qt::ToolTipRole);
+    wpsModeCombo->addItem("后台常驻", "resident");
+    wpsModeCombo->setItemData(2, tipResident, Qt::ToolTipRole);
+    wpsModeCombo->setToolTip(allModeTips);
+
+    wpsAdvForm->addRow(wpsModeLabel, wpsModeCombo);
+    wpsAdvBox->hide();
+    wpsLay->addWidget(wpsAdvBox);
+    connect(wpsAdvBtn, &QPushButton::toggled, wpsAdvBox, &QWidget::setVisible);
     lay->addWidget(wpsGroup);
 
     // Footer
@@ -226,24 +269,33 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     });
     connect(wpsPathEdit, &QLineEdit::editingFinished, this, [this] {
         QSettings("print-kit", "print-kit").setValue("wpsRpcPath", wpsPathEdit->text().trimmed());
+        WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
+    });
+    connect(wpsModeCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const QString modeKey = wpsModeCombo->currentData().toString();
+        QSettings("print-kit", "print-kit").setValue("wpsMode", modeKey);
+        if (modeKey != "resident") WpsConverter::shutdownResident();
     });
     connect(browseBtn, &QPushButton::clicked, this, [this] {
         const QString dir = QFileDialog::getExistingDirectory(this, "选择 WPS office6 目录");
         if (dir.isEmpty()) return;
         wpsPathEdit->setText(dir);
         QSettings("print-kit", "print-kit").setValue("wpsRpcPath", dir);
+        WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
     connect(clearPathBtn, &QPushButton::clicked, this, [this] {
         wpsPathEdit->clear();
         QSettings("print-kit", "print-kit").remove("wpsRpcPath");
+        WpsConverter::shutdownResident();
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
     connect(recheckBtn, &QPushButton::clicked, this, [this] {
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
     connect(resetBtn, &QPushButton::clicked, this, [this] {
+        WpsConverter::shutdownResident();
         QSettings("print-kit", "print-kit").clear();
         reload();
         setPrinters(knownPrinters);
@@ -264,12 +316,14 @@ void SettingsPage::reload() {
     const QString defPaper = s.value("defaultPdfPaper", "").toString();
     const int keepDays = s.value("historyRetentionDays", 7).toInt();
     const QString customWps = s.value("wpsRpcPath", "").toString();
+    const QString wpsMode = s.value("wpsMode", "batch").toString();
 
     closeActionCombo->setCurrentIndex(qMax(0, closeActionCombo->findData(toTray)));
     defaultOrderCombo->setCurrentIndex(qMax(0, defaultOrderCombo->findData(defOrder)));
     pdfPaperCombo->setCurrentIndex(qMax(0, pdfPaperCombo->findData(defPaper)));
     historyDaysCombo->setCurrentIndex(qMax(0, historyDaysCombo->findData(keepDays)));
     wpsPathEdit->setText(customWps);
+    wpsModeCombo->setCurrentIndex(qMax(0, wpsModeCombo->findData(wpsMode)));
 }
 
 void SettingsPage::setWpsStatusText(const QString &text) {

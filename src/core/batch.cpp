@@ -140,13 +140,55 @@ void runBatch(const Batch &batch, const Status &status) {
     QStringList prepared;
     QMap<QString, QString> converted;
     WpsConverter converter;
+
+    // Pre-pass: validate files and collect unique Office conversions so BatchReuse
+    // can convert same-type Office files serially in a single WPS session per type.
+    QVector<WpsConversionTask> officeTasks;
+    for (int i = 0; i < batch.files.size(); ++i) {
+        const auto &entry = batch.files[i];
+        const QFileInfo info(entry.path);
+        if (!info.isFile() || !info.isReadable()) {
+            status(i, "准备失败");
+            throw Failure(info.fileName() + "：文件无法读取");
+        }
+        if (saving && QFileInfo(batch.destination) == info) {
+            status(i, "准备失败");
+            throw Failure(info.fileName() + "：保存位置与输入文件相同");
+        }
+        const QString ext = info.suffix().toLower();
+        if (ext == "pdf") continue;
+        const bool isPpt = (ext == "ppt" || ext == "pptx" || ext == "dps" || ext == "dpt");
+        const QString targetPaper = normalizePaperSize(entry.paperSize);
+        const QString wpsPaper = isPpt ? QString() : targetPaper;
+        const QString cacheKey = info.canonicalFilePath() + "|" + wpsPaper;
+        if (!converted.contains(cacheKey)) {
+            const QString output = temp.filePath(QString::number(i) + "-office.pdf");
+            converted.insert(cacheKey, output);
+            officeTasks.append({i, info.absoluteFilePath(), output, wpsPaper});
+        }
+    }
+
+    if (!officeTasks.isEmpty()) {
+        int currentRow = officeTasks.first().row;
+        try {
+            converter.convertBatch(officeTasks, [&](int row) {
+                currentRow = row;
+                status(row, "正在转换");
+            });
+        } catch (const std::exception &e) {
+            status(currentRow, "准备失败");
+            const QString fname = (currentRow >= 0 && currentRow < batch.files.size())
+                ? QFileInfo(batch.files[currentRow].path).fileName() : QString();
+            throw Failure(fname.isEmpty() ? QString::fromUtf8(e.what())
+                                          : (fname + "：" + QString::fromUtf8(e.what())));
+        }
+    }
+
     qint64 expected = 0;
     for (int i = 0; i < batch.files.size(); ++i) {
         const auto &entry = batch.files[i];
         const QFileInfo info(entry.path);
         try {
-            if (!info.isFile() || !info.isReadable()) throw Failure("文件无法读取");
-            if (saving && QFileInfo(batch.destination) == info) throw Failure("保存位置与输入文件相同");
             const QString prefix = temp.filePath(QString::number(i));
             const QString ext = info.suffix().toLower();
             const bool isPdf = (ext == "pdf");
@@ -154,15 +196,8 @@ void runBatch(const Batch &batch, const Status &status) {
             const QString targetPaper = normalizePaperSize(entry.paperSize);
             QString pdf = info.absoluteFilePath();
             if (!isPdf) {
-                status(i, "正在转换");
-                // Word and Excel paginate natively via WPS PageSetup; PPT scales cleanly via pdftocairo.
                 const QString wpsPaper = isPpt ? QString() : targetPaper;
                 const QString cacheKey = info.canonicalFilePath() + "|" + wpsPaper;
-                if (!converted.contains(cacheKey)) {
-                    const QString output = prefix + "-office.pdf";
-                    converter.toPdf(pdf, output, wpsPaper);
-                    converted.insert(cacheKey, output);
-                }
                 pdf = converted.value(cacheKey);
             }
             status(i, "正在准备");
