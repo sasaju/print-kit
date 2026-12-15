@@ -14,7 +14,7 @@
 namespace {
 QString openSourceLicenseText() {
     return QStringLiteral(
-        "打印清单 (Print Kit)\n"
+        "快印盒 (Print Kit)\n"
         "Copyright (c) 2026 lifly.cn (sasaju)\n"
         "本软件基于 MIT License 开源发布。\n"
         "\n"
@@ -90,7 +90,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent) {
     logo->setPixmap(QPixmap(":/icons/app-icon.png").scaled(76, 76, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     lay->addWidget(logo);
 
-    auto *appTitle = ui::makeLabel("打印清单 (Print Kit)", "aboutTitle");
+    auto *appTitle = ui::makeLabel("快印盒 (Print Kit)", "aboutTitle");
     appTitle->setAlignment(Qt::AlignCenter);
     lay->addWidget(appTitle);
 
@@ -143,7 +143,7 @@ AboutPage::AboutPage(QWidget *parent) : QWidget(parent) {
         QDialog dlg(this);
         dlg.setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                            Qt::WindowCloseButtonHint);
-        dlg.setWindowTitle("开源许可与第三方组件 - 打印清单");
+        dlg.setWindowTitle("开源许可与第三方组件 - 快印盒");
         dlg.setWindowIcon(QIcon(":/icons/app-icon.png"));
         dlg.resize(620, 480);
 

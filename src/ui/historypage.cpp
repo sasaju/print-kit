@@ -353,7 +353,16 @@ void HistoryPage::showDetail(const QString &id) {
     const bool hasJobs = !r->jobIds.isEmpty();
     metaJobsCaption->setVisible(hasJobs);
     metaJobs->setVisible(hasJobs);
-    if (hasJobs) metaJobs->setText(r->jobIds.join(", "));
+    if (hasJobs) {
+        if (r->jobIds.size() <= 6) {
+            metaJobs->setText(r->jobIds.join(", "));
+            metaJobs->setToolTip(QString());
+        } else {
+            metaJobs->setText(QString("共 %1 个作业（%2 ~ %3）")
+                .arg(r->jobIds.size()).arg(r->jobIds.first(), r->jobIds.last()));
+            metaJobs->setToolTip(r->jobIds.join(", "));
+        }
+    }
 
     const bool hasErr = !r->success && !r->error.isEmpty();
     metaErrorCaption->setVisible(hasErr);
@@ -370,7 +379,12 @@ void HistoryPage::showDetail(const QString &id) {
         const QString rangeStr = f.range.trimmed().isEmpty() ? "全部" : f.range;
         QString cfgStr = f.summary.isEmpty() ? "默认" : f.summary;
         if (f.pages) cfgStr += QString(" · %1 页").arg(f.pages);
-        if (!f.jobs.isEmpty()) cfgStr += QString(" · 已提交 %1 份 %2").arg(f.submitted).arg(f.jobs.join(", "));
+        if (!f.jobs.isEmpty()) {
+            const QString jobText = f.jobs.size() <= 2
+                ? f.jobs.join(", ")
+                : QString("%1~%2").arg(f.jobs.first(), f.jobs.last());
+            cfgStr += QString(" · 已提交 %1 份 %2").arg(f.submitted).arg(jobText);
+        }
         auto *item = new QTreeWidgetItem(filesTree, {f.name, rangeStr, cfgStr});
         item->setToolTip(0, exists ? f.path : (f.path + "\n（文件已移动或删除）"));
         item->setToolTip(1, rangeStr);

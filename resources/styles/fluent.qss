@@ -22,6 +22,9 @@ QListWidget#quickFileList::item { padding: 4px 6px; border-bottom: 1px solid #f2
 QPushButton#navIcon { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 0px; }
 QPushButton#navIcon:hover { background: #e8edf3; border-color: #dde3ea; }
 QPushButton#navIcon:checked { background: #e5eff9; border-color: #b7d3f2; }
+QPushButton#settingsNav { background: transparent; color: #343a40; border: 1px solid transparent; border-radius: 6px; padding: 8px 12px; text-align: left; }
+QPushButton#settingsNav:hover { background: #f2f5f9; }
+QPushButton#settingsNav:checked { background: #e5eff9; color: #005fb8; border-color: #cde0f5; font-weight: 600; }
 QPushButton, QComboBox, QSpinBox, QLineEdit { background: white; color: #202020; border: 1px solid #d2d2d2; border-bottom-color: #b4b4b4; border-radius: 5px; padding: 6px 10px; }
 QPushButton:hover { background: #f4f7fb; }
 QPushButton:pressed { background: #e8eff5; }

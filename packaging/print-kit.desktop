@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=打印清单
-Name[zh_CN]=打印清单
+Name=快印盒
+Name[zh_CN]=快印盒
 Name[en]=Print Kit
 GenericName=批量打印与 PDF 合并工具
 GenericName[zh_CN]=批量打印与 PDF 合并工具
@@ -24,6 +24,6 @@ Exec=/usr/bin/print-kit --quick-print %F
 
 [Desktop Action AddToList]
 Name=Add to Print Kit
-Name[zh_CN]=添加到打印清单
+Name[zh_CN]=添加到快印盒
 Icon=print-kit
 Exec=/usr/bin/print-kit --add %F

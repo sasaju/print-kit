@@ -108,7 +108,7 @@ Installed-Size: ${INSTALLED_SIZE}
 Conflicts: cn.lifly.printkit
 Depends: ${DEPS}, poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
-Description: 打印清单 - 批量文档打印与 PDF 合并工具
+Description: 快印盒 - 批量文档打印与 PDF 合并工具
  适用于 ARM、Linux 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、PPT、WPS 与 PDF。
 EOF
 

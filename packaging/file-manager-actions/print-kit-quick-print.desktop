@@ -3,7 +3,7 @@ Type=Action
 Name=Quick Print
 Name[zh_CN]=快速打印
 Tooltip=Quick Print with Print Kit
-Tooltip[zh_CN]=使用打印清单快速打印
+Tooltip[zh_CN]=使用快印盒快速打印
 Icon=print-kit
 Profiles=profile-default;
 

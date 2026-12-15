@@ -1,11 +1,11 @@
 [Desktop Entry]
 Categories=Office;
 Name=Print Kit
-Name[zh_CN]=打印清单
+Name[zh_CN]=快印盒
 GenericName=Batch Printing & PDF Merge Tool
 GenericName[zh_CN]=批量打印与 PDF 合并工具
 Keywords=print;pdf;batch;office;wps;
-Keywords[zh_CN]=打印;打印清单;批量打印;PDF合并;办公;
+Keywords[zh_CN]=打印;快印盒;批量打印;PDF合并;办公;
 Comment=Batch document printing and PDF merge tool
 Comment[zh_CN]=将 Word、Excel、PPT、WPS 和 PDF 拖入队列，一键批量打印或合并保存
 Exec=/opt/apps/cn.lifly.printkit/files/bin/print-kit --open %F
@@ -25,6 +25,6 @@ Exec=/opt/apps/cn.lifly.printkit/files/bin/print-kit --quick-print %F
 
 [Desktop Action AddToList]
 Name=Add to Print Kit
-Name[zh_CN]=添加到打印清单
+Name[zh_CN]=添加到快印盒
 Icon=cn.lifly.printkit
 Exec=/opt/apps/cn.lifly.printkit/files/bin/print-kit --add %F

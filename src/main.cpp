@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     app.setOrganizationName("print-kit");
     app.setApplicationName("print-kit");
 #endif
-    app.setApplicationDisplayName("打印清单");
+    app.setApplicationDisplayName("快印盒");
     app.setApplicationVersion(PRINT_KIT_VERSION);
 
     const LaunchCommand cmd = SingleInstance::parseArguments(app.arguments());
@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
         // Previous primary may have just exited; retry claiming ownership once.
         if (!instance.startPrimary()) {
             if (instance.sendToPrimary(cmd)) return 0;
-            QMessageBox::warning(nullptr, "打印清单", "已有实例无响应，请稍后重试。");
+            QMessageBox::warning(nullptr, "快印盒", "已有实例无响应，请稍后重试。");
             return 1;
         }
     }

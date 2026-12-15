@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Action
 Name=Add to Print Kit
-Name[zh_CN]=添加到打印清单
+Name[zh_CN]=添加到快印盒
 Tooltip=Add selected files to Print Kit queue
-Tooltip[zh_CN]=将选中文件添加到打印清单队列
+Tooltip[zh_CN]=将选中文件添加到快印盒队列
 Icon=print-kit
 Profiles=profile-default;
 

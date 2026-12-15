@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QSettings>
 #include <memory>
 
 namespace {
@@ -89,7 +90,7 @@ Capabilities capabilities(const QString &name) {
         auto copies = attr("copies");
         if (copies && ippGetValueTag(copies)==IPP_TAG_RANGE)
             ippGetRange(copies,0,&caps.maxCopies);
-        caps.multiCollated=supportsSets(d.p);
+        caps.multiCollated = QSettings().value("enableMultiDocJob", false).toBool() && supportsSets(d.p);
         for (const auto &s : standard) {
             auto a = attr(s.ipp);
             if (!a) continue;

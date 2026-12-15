@@ -10,6 +10,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QStackedWidget;
 class ProcessMonitorDialog;
 
 class SettingsPage final : public QWidget {
@@ -39,7 +40,12 @@ public:
     std::function<void(const QString &)> onPrinterOptionsChanged;
 
 private:
+    QWidget *buildGeneralTab();
+    QWidget *buildPrinterTab();
+    QWidget *buildAdvancedTab();
     void rebuildPrinterOptions();
+
+    QStackedWidget *categoryStack = nullptr;
 
     QComboBox *closeActionCombo = nullptr;
     QComboBox *defaultOrderCombo = nullptr;
@@ -56,9 +62,8 @@ private:
 
     QLineEdit *wpsPathEdit = nullptr;
     QLabel *wpsStatusLabel = nullptr;
-    QPushButton *wpsAdvBtn = nullptr;
-    QWidget *wpsAdvBox = nullptr;
     QComboBox *wpsModeCombo = nullptr;
+    QComboBox *multiDocCombo = nullptr;
     QPointer<ProcessMonitorDialog> processMonitorDlg;
 
     QStringList knownPrinters;

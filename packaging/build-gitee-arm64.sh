@@ -138,7 +138,7 @@ Installed-Size: ${INSTALLED_SIZE}
 Conflicts: cn.lifly.printkit
 Depends: libc6 (>= 2.28), libcups2 (>= 2.2), libqt5concurrent5 (>= 5.11.3), libqt5core5a (>= 5.11.3), libqt5gui5 (>= 5.11.3), libqt5network5 (>= 5.11.3), libqt5widgets5 (>= 5.11.3), libstdc++6 (>= 5.2), poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
-Description: 打印清单 - 批量文档打印与 PDF 合并工具
+Description: 快印盒 - 批量文档打印与 PDF 合并工具
  适用于 ARM、Linux 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、PPT、WPS 与 PDF。
 EOF
 

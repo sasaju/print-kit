@@ -131,7 +131,7 @@ done
 cat > "${APP_ROOT}/info" <<EOF
 {
   "appid": "${APPID}",
-  "name": "打印清单",
+  "name": "快印盒",
   "version": "${UOS_VERSION}",
   "arch": ["${ARCH}"],
   "permissions": {
@@ -163,7 +163,7 @@ Conflicts: print-kit
 Depends: ${DEPS}, poppler-utils
 Maintainer: sasaju <1289142675@qq.com>
 Homepage: https://github.com/sasaju/print-kit
-Description: 打印清单 - 批量文档打印与 PDF 合并工具
+Description: 快印盒 - 批量文档打印与 PDF 合并工具
  适用于统信 UOS 国产系统的批量打印与 PDF 合并工具，支持 Word、Excel、
  PPT、WPS 与 PDF 拖入队列，按整套或按文件顺序批量打印、打开方式快速打印、
  合并另存为 PDF 及打印记录管理。

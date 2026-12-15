@@ -3,6 +3,7 @@
 #include "core/printerprefs.h"
 #include "ui/processmonitordialog.h"
 #include "ui/widgets.h"
+#include <QButtonGroup>
 #include <QCoreApplication>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -11,6 +12,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -28,127 +30,263 @@ QString optionChoiceLabel(const Option &o, const QString &val) {
         if (ch.first == val) return ch.second;
     return {};
 }
-} // namespace
 
-SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
-
+QScrollArea *wrapScrollable(QWidget *page) {
     auto *scroll = new QScrollArea;
     scroll->setObjectName("settingsScroll");
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
-    root->addWidget(scroll);
+    page->setObjectName("settingsPanel");
+    scroll->setWidget(page);
+    return scroll;
+}
+} // namespace
 
-    auto *scrollContent = new QWidget;
-    scrollContent->setObjectName("settingsPanel");
-    scroll->setWidget(scrollContent);
-
-    auto *outer = new QVBoxLayout(scrollContent);
-    outer->setContentsMargins(0, 0, 0, 8);
+SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
+    auto *outer = new QHBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
     outer->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
 
-    auto *wrapper = ui::makeCard();
-    wrapper->setMaximumWidth(680);
-    wrapper->setMinimumWidth(520);
-    auto *lay = new QVBoxLayout(wrapper);
-    lay->setContentsMargins(24, 22, 24, 22);
-    lay->setSpacing(14);
+    auto *container = new QWidget;
+    container->setMaximumWidth(860);
+    container->setMinimumWidth(680);
+    auto *body = new QHBoxLayout(container);
+    body->setContentsMargins(0, 0, 0, 0);
+    body->setSpacing(14);
 
-    lay->addWidget(ui::makeLabel("设置", "section"));
+    // Left category rail
+    auto *navCard = ui::makeCard();
+    navCard->setFixedWidth(164);
+    auto *navLay = new QVBoxLayout(navCard);
+    navLay->setContentsMargins(10, 14, 10, 14);
+    navLay->setSpacing(6);
+    auto *navTitle = ui::makeLabel("设置", "section");
+    navTitle->setContentsMargins(6, 0, 0, 6);
+    navLay->addWidget(navTitle);
 
-    // 1. General preferences
-    auto *generalGroup = ui::makeCard("subcard");
-    auto *generalForm = new QFormLayout(generalGroup);
-    generalForm->setContentsMargins(16, 14, 16, 14);
-    generalForm->setSpacing(10);
+    auto *navGroup = new QButtonGroup(this);
+    navGroup->setExclusive(true);
+    auto addNav = [&](const QString &label, int idx) {
+        auto *btn = new QPushButton(label);
+        btn->setObjectName("settingsNav");
+        btn->setCheckable(true);
+        btn->setCursor(Qt::PointingHandCursor);
+        navGroup->addButton(btn, idx);
+        navLay->addWidget(btn);
+        return btn;
+    };
+    auto *btnGeneral = addNav("常规", 0);
+    addNav("打印机默认", 1);
+    addNav("转换与高级", 2);
+    navLay->addStretch();
+    body->addWidget(navCard);
+
+    // Right content card with stacked category pages + persistent footer
+    auto *contentCard = ui::makeCard();
+    auto *contentLay = new QVBoxLayout(contentCard);
+    contentLay->setContentsMargins(22, 18, 22, 16);
+    contentLay->setSpacing(12);
+
+    categoryStack = new QStackedWidget;
+    categoryStack->addWidget(wrapScrollable(buildGeneralTab()));
+    categoryStack->addWidget(wrapScrollable(buildPrinterTab()));
+    categoryStack->addWidget(wrapScrollable(buildAdvancedTab()));
+    contentLay->addWidget(categoryStack, 1);
+
+    auto *footer = new QHBoxLayout;
+    footer->setContentsMargins(0, 4, 0, 0);
+    auto *savedTip = ui::makeLabel("更改会自动保存并立即生效（重启后保留）", "muted");
+    auto *resetBtn = new QPushButton("恢复默认设置");
+    resetBtn->setCursor(Qt::PointingHandCursor);
+    footer->addWidget(savedTip);
+    footer->addStretch();
+    footer->addWidget(resetBtn);
+    contentLay->addLayout(footer);
+
+    body->addWidget(contentCard, 1);
+    outer->addWidget(container, 1);
+
+    btnGeneral->setChecked(true);
+    connect(navGroup, QOverload<int>::of(&QButtonGroup::buttonClicked), this, [this](int idx) {
+        categoryStack->setCurrentIndex(idx);
+    });
+
+    connect(resetBtn, &QPushButton::clicked, this, [this] {
+        WpsConverter::shutdownResident();
+        QSettings().clear();
+        reload();
+        setPrinters(knownPrinters);
+        if (onCloseToTrayChanged) onCloseToTrayChanged(closeToTray());
+        if (onDefaultOrderChanged) onDefaultOrderChanged(defaultOrder());
+        if (onDefaultPdfPaperChanged) onDefaultPdfPaperChanged(defaultPdfPaper());
+        if (onHistoryRetentionChanged) onHistoryRetentionChanged(historyRetentionDays());
+        if (onDefaultPrinterChanged) onDefaultPrinterChanged(PrinterPrefs::defaultPrinter());
+        if (onPrinterOptionsChanged) onPrinterOptionsChanged(QString());
+        if (onWpsConfigChanged) onWpsConfigChanged();
+    });
+}
+
+QWidget *SettingsPage::buildGeneralTab() {
+    auto *page = new QWidget;
+    auto *lay = new QVBoxLayout(page);
+    lay->setContentsMargins(0, 0, 4, 4);
+    lay->setSpacing(12);
+    lay->addWidget(ui::makeLabel("常规设置", "section"));
+
+    auto *group = ui::makeCard("subcard");
+    auto *form = new QFormLayout(group);
+    form->setContentsMargins(16, 14, 16, 14);
+    form->setSpacing(12);
 
     closeActionCombo = new ui::NoWheelComboBox;
     closeActionCombo->addItem("最小化到系统托盘（推荐）", true);
     closeActionCombo->addItem("直接退出程序", false);
-    generalForm->addRow("关闭窗口时", closeActionCombo);
+    form->addRow("关闭窗口时", closeActionCombo);
 
     defaultOrderCombo = new ui::NoWheelComboBox;
     defaultOrderCombo->addItem("按整套（A-B-C，A-B-C）", 0);
     defaultOrderCombo->addItem("按文件（A-A，B-B，C-C）", 1);
-    generalForm->addRow("默认打印顺序", defaultOrderCombo);
+    form->addRow("默认打印顺序", defaultOrderCombo);
 
     pdfPaperCombo = new ui::NoWheelComboBox;
     pdfPaperCombo->addItem("原文档大小", "");
     for (const auto &ch : ui::pdfPaperChoices()) pdfPaperCombo->addItem(ch.second, ch.first);
-    generalForm->addRow("合并 PDF 默认页面大小", pdfPaperCombo);
+    form->addRow("合并 PDF 默认页面大小", pdfPaperCombo);
 
     historyDaysCombo = new ui::NoWheelComboBox;
     historyDaysCombo->addItem("最近 7 天（默认）", 7);
     historyDaysCombo->addItem("最近 14 天", 14);
     historyDaysCombo->addItem("最近 30 天", 30);
     historyDaysCombo->addItem("永久保留", 0);
-    generalForm->addRow("打印记录保留时间", historyDaysCombo);
-    lay->addWidget(generalGroup);
+    form->addRow("打印记录保留时间", historyDaysCombo);
 
-    // 2. Default printer & per-printer persistent parameters
-    auto *printerGroup = ui::makeCard("subcard");
-    auto *printerLay = new QVBoxLayout(printerGroup);
-    printerLay->setContentsMargins(16, 14, 16, 14);
-    printerLay->setSpacing(10);
+    lay->addWidget(group);
+    lay->addStretch();
 
-    auto *printerHead = new QHBoxLayout;
-    printerHead->setSpacing(8);
-    printerHead->addWidget(ui::makeLabel("默认打印机与参数配置", "fieldLabel"));
-    printerHead->addStretch();
+    connect(closeActionCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const bool val = closeToTray();
+        QSettings().setValue("closeToTray", val);
+        if (onCloseToTrayChanged) onCloseToTrayChanged(val);
+    });
+    connect(defaultOrderCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const int idx = defaultOrder();
+        QSettings().setValue("defaultOrder", idx);
+        if (onDefaultOrderChanged) onDefaultOrderChanged(idx);
+    });
+    connect(pdfPaperCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const QString val = defaultPdfPaper();
+        QSettings().setValue("defaultPdfPaper", val);
+        if (onDefaultPdfPaperChanged) onDefaultPdfPaperChanged(val);
+    });
+    connect(historyDaysCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const int days = historyRetentionDays();
+        QSettings().setValue("historyRetentionDays", days);
+        if (onHistoryRetentionChanged) onHistoryRetentionChanged(days);
+    });
+    return page;
+}
+
+QWidget *SettingsPage::buildPrinterTab() {
+    auto *page = new QWidget;
+    auto *lay = new QVBoxLayout(page);
+    lay->setContentsMargins(0, 0, 4, 4);
+    lay->setSpacing(12);
+
+    auto *head = new QHBoxLayout;
+    head->setSpacing(8);
+    head->addWidget(ui::makeLabel("默认打印机与参数配置", "section"));
+    head->addStretch();
     auto *refreshPrintersBtn = new QPushButton("刷新打印机");
     refreshPrintersBtn->setObjectName("subtle");
     refreshPrintersBtn->setCursor(Qt::PointingHandCursor);
     resetPrinterBtn = new QPushButton("恢复此机默认");
     resetPrinterBtn->setObjectName("subtle");
     resetPrinterBtn->setCursor(Qt::PointingHandCursor);
-    printerHead->addWidget(refreshPrintersBtn);
-    printerHead->addWidget(resetPrinterBtn);
-    printerLay->addLayout(printerHead);
+    head->addWidget(refreshPrintersBtn);
+    head->addWidget(resetPrinterBtn);
+    lay->addLayout(head);
 
-    auto *printerSelectForm = new QFormLayout;
-    printerSelectForm->setContentsMargins(0, 0, 0, 0);
-    printerSelectForm->setSpacing(10);
+    auto *group = ui::makeCard("subcard");
+    auto *gLay = new QVBoxLayout(group);
+    gLay->setContentsMargins(16, 14, 16, 14);
+    gLay->setSpacing(10);
+
+    auto *selectForm = new QFormLayout;
+    selectForm->setContentsMargins(0, 0, 0, 0);
+    selectForm->setSpacing(10);
 
     defaultPrinterCombo = new ui::NoWheelComboBox;
     defaultPrinterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    printerSelectForm->addRow("启动默认打印机", defaultPrinterCombo);
+    selectForm->addRow("启动默认打印机", defaultPrinterCombo);
 
     configPrinterCombo = new ui::NoWheelComboBox;
     configPrinterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    printerSelectForm->addRow("配置单台打印机参数", configPrinterCombo);
-    printerLay->addLayout(printerSelectForm);
+    selectForm->addRow("配置单台打印机参数", configPrinterCombo);
+    gLay->addLayout(selectForm);
 
     printerParamsHint = ui::makeLabel("正在查找打印机…", "muted");
     printerParamsHint->setWordWrap(true);
-    printerLay->addWidget(printerParamsHint);
+    gLay->addWidget(printerParamsHint);
 
     printerOptionsBox = new QWidget;
     auto *optForm = new QFormLayout(printerOptionsBox);
     optForm->setContentsMargins(0, 2, 0, 0);
     optForm->setSpacing(10);
-    printerLay->addWidget(printerOptionsBox);
+    gLay->addWidget(printerOptionsBox);
 
     printerAdvBtn = new QPushButton("驱动高级选项");
     printerAdvBtn->setCheckable(true);
     printerAdvBtn->setCursor(Qt::PointingHandCursor);
     printerAdvBtn->hide();
-    printerLay->addWidget(printerAdvBtn);
+    gLay->addWidget(printerAdvBtn);
 
     printerAdvBox = new QWidget;
     auto *advForm = new QFormLayout(printerAdvBox);
     advForm->setContentsMargins(0, 2, 0, 0);
     advForm->setSpacing(10);
     printerAdvBox->hide();
-    printerLay->addWidget(printerAdvBox);
+    gLay->addWidget(printerAdvBox);
     connect(printerAdvBtn, &QPushButton::toggled, printerAdvBox, &QWidget::setVisible);
-    lay->addWidget(printerGroup);
 
-    // 3. WPS conversion settings
+    lay->addWidget(group);
+    lay->addStretch();
+
+    connect(refreshPrintersBtn, &QPushButton::clicked, this, [this] {
+        printerParamsHint->setText("正在刷新打印机列表…");
+        printerParamsHint->show();
+        if (onRefreshPrintersRequested) onRefreshPrintersRequested();
+    });
+    connect(defaultPrinterCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        const QString chosen = defaultPrinterCombo->currentData().toString();
+        PrinterPrefs::setDefaultPrinter(chosen);
+        if (onDefaultPrinterChanged) onDefaultPrinterChanged(chosen);
+    });
+    connect(configPrinterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        rebuildPrinterOptions();
+    });
+    connect(resetPrinterBtn, &QPushButton::clicked, this, [this] {
+        const QString target = configPrinterCombo->currentData().toString();
+        if (target.isEmpty()) return;
+        PrinterPrefs::clearPrinter(target);
+        rebuildPrinterOptions();
+        if (onPrinterOptionsChanged) onPrinterOptionsChanged(target);
+    });
+    return page;
+}
+
+QWidget *SettingsPage::buildAdvancedTab() {
+    auto *page = new QWidget;
+    auto *lay = new QVBoxLayout(page);
+    lay->setContentsMargins(0, 0, 4, 4);
+    lay->setSpacing(12);
+    lay->addWidget(ui::makeLabel("转换与高级", "section"));
+
+    // 1. WPS conversion card
     auto *wpsGroup = ui::makeCard("subcard");
     auto *wpsLay = new QVBoxLayout(wpsGroup);
     wpsLay->setContentsMargins(16, 14, 16, 14);
     wpsLay->setSpacing(10);
+
     auto *wpsHead = new QHBoxLayout;
     wpsHead->addWidget(ui::makeLabel("办公文档转换（WPS）", "fieldLabel"));
     wpsHead->addStretch();
@@ -173,32 +311,17 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     pathRow->addWidget(clearPathBtn);
     wpsLay->addLayout(pathRow);
 
-    // Collapsible advanced WPS settings (collapsed by default)
-    wpsAdvBtn = new QPushButton("高级设置");
-    wpsAdvBtn->setObjectName("subtle");
-    wpsAdvBtn->setCheckable(true);
-    wpsAdvBtn->setChecked(false);
-    wpsAdvBtn->setCursor(Qt::PointingHandCursor);
-    auto *advToggleRow = new QHBoxLayout;
-    advToggleRow->setContentsMargins(0, 2, 0, 0);
-    advToggleRow->addWidget(wpsAdvBtn);
-    advToggleRow->addStretch();
-    wpsLay->addLayout(advToggleRow);
-
-    wpsAdvBox = new QWidget;
-    auto *wpsAdvForm = new QFormLayout(wpsAdvBox);
-    wpsAdvForm->setContentsMargins(0, 4, 0, 0);
-    wpsAdvForm->setSpacing(10);
-
     const QString tipBatch =
         "单批内按类型串行复用（推荐）：同一批任务里同类文档共用一次 WPS 进程，转完即退出，兼顾速度与低内存。";
     const QString tipPerFile =
         "按需临时启动：每个文档单独启动并退出 WPS，最省内存、单文件彻底隔离，适合内存极低的设备。";
     const QString tipResident =
-        "后台常驻：WPS 进程常驻后台免冷启动，响应最快，适合配置较高的设备（退出打印清单时自动关闭）。";
-    const QString allModeTips =
-        "• " + tipBatch + "\n• " + tipPerFile + "\n• " + tipResident;
+        "后台常驻：WPS 进程常驻后台免冷启动，响应最快，适合配置较高的设备（退出快印盒时自动关闭）。";
+    const QString allModeTips = "• " + tipBatch + "\n• " + tipPerFile + "\n• " + tipResident;
 
+    auto *wpsForm = new QFormLayout;
+    wpsForm->setContentsMargins(0, 4, 0, 0);
+    wpsForm->setSpacing(10);
     auto *wpsModeLabel = new QLabel("WPS 实例模式");
     wpsModeLabel->setToolTip(allModeTips);
     wpsModeCombo = new ui::NoWheelComboBox;
@@ -209,8 +332,31 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     wpsModeCombo->addItem("后台常驻", "resident");
     wpsModeCombo->setItemData(2, tipResident, Qt::ToolTipRole);
     wpsModeCombo->setToolTip(allModeTips);
+    wpsForm->addRow(wpsModeLabel, wpsModeCombo);
+    wpsLay->addLayout(wpsForm);
+    lay->addWidget(wpsGroup);
 
-    wpsAdvForm->addRow(wpsModeLabel, wpsModeCombo);
+    // 2. Advanced printing & process monitor card
+    auto *advGroup = ui::makeCard("subcard");
+    auto *advLay = new QVBoxLayout(advGroup);
+    advLay->setContentsMargins(16, 14, 16, 14);
+    advLay->setSpacing(10);
+    advLay->addWidget(ui::makeLabel("高级打印与诊断", "fieldLabel"));
+
+    auto *advForm = new QFormLayout;
+    advForm->setContentsMargins(0, 0, 0, 0);
+    advForm->setSpacing(10);
+
+    const QString multiDocTip =
+        "• 关闭（推荐）：按整套打印时逐个提交单文档作业，兼容全部国产/品牌驱动，避免只打第 1 个文件，且不修改加密/红章 PDF。\n"
+        "• 开启：尝试将同配置多份文档合并为单个 CUPS 多文档作业提交；仅在确认打印机驱动原生支持时开启。";
+    auto *multiDocLabel = new QLabel("CUPS 多文档单作业");
+    multiDocLabel->setToolTip(multiDocTip);
+    multiDocCombo = new ui::NoWheelComboBox;
+    multiDocCombo->addItem("关闭 · 逐个单文档提交（推荐）", false);
+    multiDocCombo->addItem("开启 · 仅限确认支持的驱动", true);
+    multiDocCombo->setToolTip(multiDocTip);
+    advForm->addRow(multiDocLabel, multiDocCombo);
 
     auto *procBtn = new QPushButton("打开进程管理窗口");
     procBtn->setCursor(Qt::PointingHandCursor);
@@ -219,67 +365,12 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     procRow->setContentsMargins(0, 0, 0, 0);
     procRow->addWidget(procBtn, 0);
     procRow->addStretch();
-    wpsAdvForm->addRow("进程管理", procRow);
+    advForm->addRow("进程管理", procRow);
 
-    wpsAdvBox->hide();
-    wpsLay->addWidget(wpsAdvBox);
-    connect(wpsAdvBtn, &QPushButton::toggled, wpsAdvBox, &QWidget::setVisible);
-    connect(procBtn, &QPushButton::clicked, this, [this] { openProcessMonitor(); });
-    lay->addWidget(wpsGroup);
+    advLay->addLayout(advForm);
+    lay->addWidget(advGroup);
+    lay->addStretch();
 
-    // Footer
-    auto *footer = new QHBoxLayout;
-    auto *savedTip = ui::makeLabel("更改会自动保存并立即生效（重启后保留）", "muted");
-    auto *resetBtn = new QPushButton("恢复默认设置");
-    resetBtn->setCursor(Qt::PointingHandCursor);
-    footer->addWidget(savedTip);
-    footer->addStretch();
-    footer->addWidget(resetBtn);
-    lay->addLayout(footer);
-
-    outer->addWidget(wrapper);
-    outer->addStretch();
-
-    connect(closeActionCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const bool val = closeToTray();
-        QSettings().setValue("closeToTray", val);
-        if (onCloseToTrayChanged) onCloseToTrayChanged(val);
-    });
-    connect(defaultOrderCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const int idx = defaultOrder();
-        QSettings().setValue("defaultOrder", idx);
-        if (onDefaultOrderChanged) onDefaultOrderChanged(idx);
-    });
-    connect(pdfPaperCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const QString val = defaultPdfPaper();
-        QSettings().setValue("defaultPdfPaper", val);
-        if (onDefaultPdfPaperChanged) onDefaultPdfPaperChanged(val);
-    });
-    connect(historyDaysCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const int days = historyRetentionDays();
-        QSettings().setValue("historyRetentionDays", days);
-        if (onHistoryRetentionChanged) onHistoryRetentionChanged(days);
-    });
-    connect(refreshPrintersBtn, &QPushButton::clicked, this, [this] {
-        printerParamsHint->setText("正在刷新打印机列表…");
-        printerParamsHint->show();
-        if (onRefreshPrintersRequested) onRefreshPrintersRequested();
-    });
-    connect(defaultPrinterCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
-        const QString chosen = defaultPrinterCombo->currentData().toString();
-        PrinterPrefs::setDefaultPrinter(chosen);
-        if (onDefaultPrinterChanged) onDefaultPrinterChanged(chosen);
-    });
-    connect(configPrinterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-        rebuildPrinterOptions();
-    });
-    connect(resetPrinterBtn, &QPushButton::clicked, this, [this] {
-        const QString target = configPrinterCombo->currentData().toString();
-        if (target.isEmpty()) return;
-        PrinterPrefs::clearPrinter(target);
-        rebuildPrinterOptions();
-        if (onPrinterOptionsChanged) onPrinterOptionsChanged(target);
-    });
     connect(wpsPathEdit, &QLineEdit::editingFinished, this, [this] {
         QSettings().setValue("wpsRpcPath", wpsPathEdit->text().trimmed());
         WpsConverter::shutdownResident();
@@ -307,19 +398,11 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent) {
     connect(recheckBtn, &QPushButton::clicked, this, [this] {
         if (onWpsConfigChanged) onWpsConfigChanged();
     });
-    connect(resetBtn, &QPushButton::clicked, this, [this] {
-        WpsConverter::shutdownResident();
-        QSettings().clear();
-        reload();
-        setPrinters(knownPrinters);
-        if (onCloseToTrayChanged) onCloseToTrayChanged(closeToTray());
-        if (onDefaultOrderChanged) onDefaultOrderChanged(defaultOrder());
-        if (onDefaultPdfPaperChanged) onDefaultPdfPaperChanged(defaultPdfPaper());
-        if (onHistoryRetentionChanged) onHistoryRetentionChanged(historyRetentionDays());
-        if (onDefaultPrinterChanged) onDefaultPrinterChanged(PrinterPrefs::defaultPrinter());
-        if (onPrinterOptionsChanged) onPrinterOptionsChanged(QString());
-        if (onWpsConfigChanged) onWpsConfigChanged();
+    connect(multiDocCombo, QOverload<int>::of(&QComboBox::activated), this, [this](int) {
+        QSettings().setValue("enableMultiDocJob", multiDocCombo->currentData().toBool());
     });
+    connect(procBtn, &QPushButton::clicked, this, [this] { openProcessMonitor(); });
+    return page;
 }
 
 void SettingsPage::reload() {
@@ -330,6 +413,7 @@ void SettingsPage::reload() {
     const int keepDays = s.value("historyRetentionDays", 7).toInt();
     const QString customWps = s.value("wpsRpcPath", "").toString();
     const QString wpsMode = s.value("wpsMode", "batch").toString();
+    const bool multiDoc = s.value("enableMultiDocJob", false).toBool();
 
     closeActionCombo->setCurrentIndex(qMax(0, closeActionCombo->findData(toTray)));
     defaultOrderCombo->setCurrentIndex(qMax(0, defaultOrderCombo->findData(defOrder)));
@@ -337,6 +421,7 @@ void SettingsPage::reload() {
     historyDaysCombo->setCurrentIndex(qMax(0, historyDaysCombo->findData(keepDays)));
     wpsPathEdit->setText(customWps);
     wpsModeCombo->setCurrentIndex(qMax(0, wpsModeCombo->findData(wpsMode)));
+    multiDocCombo->setCurrentIndex(qMax(0, multiDocCombo->findData(multiDoc)));
 }
 
 void SettingsPage::setWpsStatusText(const QString &text) {

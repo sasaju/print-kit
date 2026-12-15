@@ -16,7 +16,7 @@ ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
     setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
                    Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
                    Qt::WindowCloseButtonHint);
-    setWindowTitle("进程管理 - 打印清单");
+    setWindowTitle("进程管理 - 快印盒");
     setWindowIcon(QIcon(":/icons/app-icon.png"));
     resize(590, 410);
     setMinimumSize(500, 320);
@@ -79,7 +79,7 @@ ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
     auto *footer = new QHBoxLayout;
     footer->setSpacing(8);
     cleanupBtn = new QPushButton("关闭空闲常驻会话");
-    cleanupBtn->setToolTip("安全关闭由打印清单启动的常驻或空闲 WPS/ET/WPP 后台进程，不影响你手动打开的 WPS 窗口。");
+    cleanupBtn->setToolTip("安全关闭由快印盒启动的常驻或空闲 WPS/ET/WPP 后台进程，不影响你手动打开的 WPS 窗口。");
     cleanupBtn->setCursor(Qt::PointingHandCursor);
     auto *refreshBtn = new QPushButton("立即刷新");
     refreshBtn->setCursor(Qt::PointingHandCursor);
@@ -93,7 +93,7 @@ ProcessMonitorDialog::ProcessMonitorDialog(QWidget *parent) : QDialog(parent) {
 
     connect(cleanupBtn, &QPushButton::clicked, this, [this] {
         if (activeBatches().load() || QMessageBox::question(this, "关闭常驻会话",
-            "仅关闭打印清单管理的空闲 WPS 会话，继续吗？") != QMessageBox::Yes) return;
+            "仅关闭快印盒管理的空闲 WPS 会话，继续吗？") != QMessageBox::Yes) return;
         cleanupBtn->setEnabled(false);
         statusLabel->setText("正在清理后台 WPS 进程…");
         const bool done = ProcessMonitor::cleanupWpsProcesses();

@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Print Kit
-Name[zh_CN]=打印清单
+Name[zh_CN]=快印盒
 Icon=print-kit
 Actions=QuickPrint;AddToList;
 X-DFM-MenuTypes=SingleFile;MultiFiles;MultiFileDirs;
@@ -17,6 +17,6 @@ Exec=/usr/bin/print-kit --quick-print %F
 
 [Desktop Action AddToList]
 Name=Add to Print Kit
-Name[zh_CN]=添加到打印清单
+Name[zh_CN]=添加到快印盒
 Icon=print-kit
 Exec=/usr/bin/print-kit --add %F

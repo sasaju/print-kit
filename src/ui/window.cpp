@@ -86,7 +86,7 @@ void loadAsync(QObject *owner, Fn fn, Done done) {
 } // namespace
 
 Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
-    setWindowTitle("打印清单");
+    setWindowTitle("快印盒");
     setWindowIcon(QIcon(":/icons/app-icon.png"));
     resize(1100, 710);
 
@@ -192,7 +192,7 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
     menu->addAction("显示主窗口", this, [this] { showWindow(); });
     menu->addAction("退出", this, [this] { requestExit(); });
     tray->setContextMenu(menu);
-    tray->setToolTip("打印清单");
+    tray->setToolTip("快印盒");
     connect(tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) showWindow();
     });
@@ -236,7 +236,7 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
         statusBar()->showMessage(summary);
         if (!error.isEmpty()) {
             if (isVisible()) QMessageBox::warning(this, "任务中止", detail);
-            else tray->showMessage("打印清单", summary, QSystemTrayIcon::Warning);
+            else tray->showMessage("快印盒", summary, QSystemTrayIcon::Warning);
         }
         if (exiting && !activeQuickDialogs) qApp->quit();
     });
@@ -1386,7 +1386,7 @@ void Window::openQuickPrint(const QStringList &paths) {
     connect(dlg, &QuickPrintDialog::printCompleted, this, [this](const QString &summary) {
         statusBar()->showMessage(summary);
         if (!standaloneQuickMode && !isVisible() && tray->isVisible())
-            tray->showMessage("打印清单", summary, QSystemTrayIcon::Information, 3000);
+            tray->showMessage("快印盒", summary, QSystemTrayIcon::Information, 3000);
     });
     connect(dlg, &QuickPrintDialog::historyUpdated, this, [this] {
         if (historyPage) historyPage->reload();
@@ -1407,11 +1407,11 @@ void Window::requestExit() {
     if (busy || activeQuickDialogs > 0) {
         if (busy) {
             showWindow();
-            if (QMessageBox::question(this, "退出打印清单", "任务仍在处理，完成后退出？") == QMessageBox::Yes)
+            if (QMessageBox::question(this, "退出快印盒", "任务仍在处理，完成后退出？") == QMessageBox::Yes)
                 exiting = true;
             return;
         }
-        QMessageBox::information(this, "退出打印清单", "仍有快速打印窗口打开，请先关闭后再退出。");
+        QMessageBox::information(this, "退出快印盒", "仍有快速打印窗口打开，请先关闭后再退出。");
         return;
     }
     qApp->quit();
