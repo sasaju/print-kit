@@ -28,6 +28,11 @@
 #include <QSystemTrayIcon>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
+#ifdef PRINT_KIT_USE_DBUS_NOTIFY
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QVariantMap>
+#endif
 
 namespace {
 constexpr const char *kMergePdfPrinter = "__PRINT_KIT_MERGE_PDF__";
@@ -82,6 +87,34 @@ void loadAsync(QObject *owner, Fn fn, Done done) {
         done(w->result()); w->deleteLater();
     });
     w->setFuture(QtConcurrent::run(fn));
+}
+
+void notifyDesktop(QSystemTrayIcon *tray, const QString &title, const QString &body,
+                   bool warning, int timeoutMs = 3000) {
+#ifdef PRINT_KIT_USE_DBUS_NOTIFY
+    // Send FreeDesktop notification over D-Bus directly so Qt5's QDBusTrayIcon::showMessage()
+    // does not switch the StatusNotifierItem tray icon to NeedsAttention (blue info circle).
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        const QString appIcon = qApp->desktopFileName().isEmpty()
+            ? QStringLiteral("print-kit") : qApp->desktopFileName();
+        QVariantMap hints;
+        hints.insert(QStringLiteral("desktop-entry"), appIcon);
+        hints.insert(QStringLiteral("urgency"), QVariant::fromValue<uchar>(warning ? 2 : 1));
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.Notifications"),
+            QStringLiteral("/org/freedesktop/Notifications"),
+            QStringLiteral("org.freedesktop.Notifications"),
+            QStringLiteral("Notify"));
+        msg << title << quint32(0) << appIcon << title << body
+            << QStringList() << hints << qint32(timeoutMs);
+        if (bus.send(msg)) return;
+    }
+#endif
+    if (tray && tray->isVisible()) {
+        tray->showMessage(title, body,
+            warning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information, timeoutMs);
+    }
 }
 } // namespace
 
@@ -236,7 +269,7 @@ Window::Window(bool standaloneQuick) : standaloneQuickMode(standaloneQuick) {
         statusBar()->showMessage(summary);
         if (!error.isEmpty()) {
             if (isVisible()) QMessageBox::warning(this, "任务中止", detail);
-            else tray->showMessage("快印盒", summary, QSystemTrayIcon::Warning);
+            else notifyDesktop(tray, "快印盒", summary, true, 5000);
         }
         if (exiting && !activeQuickDialogs) qApp->quit();
     });
@@ -1386,7 +1419,7 @@ void Window::openQuickPrint(const QStringList &paths) {
     connect(dlg, &QuickPrintDialog::printCompleted, this, [this](const QString &summary) {
         statusBar()->showMessage(summary);
         if (!standaloneQuickMode && !isVisible() && tray->isVisible())
-            tray->showMessage("快印盒", summary, QSystemTrayIcon::Information, 3000);
+            notifyDesktop(tray, "快印盒", summary, false, 3000);
     });
     connect(dlg, &QuickPrintDialog::historyUpdated, this, [this] {
         if (historyPage) historyPage->reload();
