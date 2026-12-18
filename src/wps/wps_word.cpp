@@ -17,6 +17,26 @@ bool mapWordPaperSize(const QString &paper, WdPaperSize &out) {
     return false;
 }
 
+void applyWordPaperSize(PageSetup *ps, WdPaperSize targetPaper) {
+    if (!ps) return;
+    WdPaperSize currentPaper = wdPaperCustom;
+    if (ps->get_PaperSize(&currentPaper) == S_OK && currentPaper == targetPaper)
+        return; // Already on target paper size: keep original orientation & layout untouched.
+    WdOrientation orient = wdOrientPortrait;
+    bool hasOrient = (ps->get_Orientation(&orient) == S_OK &&
+                      (orient == wdOrientPortrait || orient == wdOrientLandscape));
+    if (!hasOrient) {
+        single w = 0, h = 0;
+        if (ps->get_PageWidth(&w) == S_OK && ps->get_PageHeight(&h) == S_OK && w > 0 && h > 0) {
+            orient = (w > h) ? wdOrientLandscape : wdOrientPortrait;
+            hasOrient = true;
+        }
+    }
+    ps->put_PaperSize(targetPaper);
+    if (hasOrient)
+        ps->put_Orientation(orient);
+}
+
 class WordSession final : public OfficeSession {
 public:
     WordSession(IKRpcClient *rpcClient, AllocateFn allocFn, FreeFn releaseFn)
@@ -83,10 +103,29 @@ public:
         if (doc) {
             WdPaperSize wdPaper = wdPaperA4;
             if (mapWordPaperSize(paperSize, wdPaper)) {
-                PageSetup *ps = nullptr;
-                if (doc->get_PageSetup(&ps) == S_OK && ps) {
-                    ps->put_PaperSize(wdPaper);
-                    ps->Release();
+                Sections *sections = nullptr;
+                long count = 0;
+                if (doc->get_Sections(&sections) == S_OK && sections &&
+                    sections->get_Count(&count) == S_OK && count > 0) {
+                    for (long i = 1; i <= count; ++i) {
+                        Section *sec = nullptr;
+                        if (sections->Item(i, &sec) == S_OK && sec) {
+                            PageSetup *ps = nullptr;
+                            if (sec->get_PageSetup(&ps) == S_OK && ps) {
+                                applyWordPaperSize(ps, wdPaper);
+                                ps->Release();
+                            }
+                            sec->Release();
+                        }
+                    }
+                    sections->Release();
+                } else {
+                    if (sections) sections->Release();
+                    PageSetup *ps = nullptr;
+                    if (doc->get_PageSetup(&ps) == S_OK && ps) {
+                        applyWordPaperSize(ps, wdPaper);
+                        ps->Release();
+                    }
                 }
             }
             hr = doc->ExportAsFixedFormat(output, wdExportFormatPDF, VARIANT_FALSE, wdExportOptimizeForPrint,

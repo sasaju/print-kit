@@ -107,7 +107,15 @@ public:
                                     if (ws->get_PageSetup(&ps) == S_OK && ps) {
                                         IPageSetup *ips = nullptr;
                                         if (ps->QueryInterface(kIidIPageSetup, reinterpret_cast<void **>(&ips)) == S_OK && ips) {
-                                            ips->put_PaperSize(xlPaper);
+                                            XlPaperSize currentPaper = xlPaperUser;
+                                            if (ips->get_PaperSize(&currentPaper) != S_OK || currentPaper != xlPaper) {
+                                                XlPageOrientation orient = xlPortrait;
+                                                const bool hasOrient = (ips->get_Orientation(&orient) == S_OK &&
+                                                                        (orient == xlPortrait || orient == xlLandscape));
+                                                ips->put_PaperSize(xlPaper);
+                                                if (hasOrient)
+                                                    ips->put_Orientation(orient);
+                                            }
                                             ips->Release();
                                         }
                                         ps->Release();
